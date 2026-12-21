@@ -12,11 +12,15 @@ venv/
 .pytest_cache/
 .ruff_cache/
 
-# runtime state
-logs/
-db/
-models/
-portal/config.json
+# runtime state -- anchored to the repository root with a leading slash.
+# Unanchored, "db/" matches app/db/ too, and the entire database module was
+# silently excluded from the first three commits: it exists on disk, so every
+# local test passed, and CI was the first thing to notice the package was not
+# in the repository at all.
+/logs/
+/db/
+/models/
+/portal/config.json
 
 # os / editors
 .DS_Store
