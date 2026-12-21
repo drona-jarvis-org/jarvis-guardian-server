@@ -81,7 +81,20 @@ jobs:
           sed -i 's/^JG_ADMIN_TOKEN=/JG_ADMIN_TOKEN=ci/' .env
           docker compose config >/dev/null
           docker compose -f docker-compose.yml -f docker-compose.gpu.yml config >/dev/null
+      # The API image carries torch, transformers and spaCy. A stock runner
+      # has ~14 GB free and the build exhausted it ("No space left on
+      # device"), so reclaim the toolchains this job does not use first.
+      - name: Free disk space
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc                       /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" || true
+          sudo docker image prune -af || true
+          df -h / | tail -1
+
       - name: Images build
         run: |
           docker build -t jg-api:ci .
           docker build -t jg-portal:ci ./portal
+          # Size is worth seeing: it is what every deployer pulls, and a jump
+          # usually means a dependency arrived that nobody meant to ship.
+          docker images --format '  {{.Repository}}:{{.Tag}}  {{.Size}}'             jg-api:ci jg-portal:ci

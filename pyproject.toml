@@ -24,6 +24,13 @@ ignore = [
     "SIM108",  # ternary instead of if/else: often less readable, not more
 ]
 
+[tool.ruff.lint.isort]
+# Declared explicitly. Left to inference, ruff classified `app` as first-party
+# locally and third-party in CI -- the package is not installed there, so the
+# import order it demanded differed by machine and the lint gate failed on a
+# file that was clean on the author's laptop.
+known-first-party = ["app"]
+
 [tool.ruff.lint.per-file-ignores]
 # Tests deliberately use assert, long literal fixtures, and imports inside
 # fixtures (to control when the app is constructed relative to the environment).
