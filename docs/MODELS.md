@@ -69,9 +69,9 @@ from the taxonomy, not from `config.yml`.
 | Needs | nothing | NVIDIA Container Toolkit; `JG_DEVICE=cuda` |
 | Affects | everything | **the ensemble only** |
 
-The shipped image carries **CPU-only torch**. The CUDA build takes it from
-under 3 GB to 9.13 GB for something the default configuration cannot use, so
-a GPU host rebuilds:
+The shipped image carries **CPU-only torch**, and is 2.13 GB. The CUDA build
+takes it to 9.13 GB for something the default configuration cannot use, so a
+GPU host rebuilds:
 `docker compose build --build-arg TORCH_INDEX_URL=https://pypi.org/simple api`.
 
 Presidio's spaCy engine is CPU-only whatever is installed, so `regex` mode and

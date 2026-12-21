@@ -59,6 +59,10 @@ The `app_secret` is shown **once** — only its hash is stored.
 
 ## 2. What the stack contains
 
+Image sizes, measured in CI: **api 2.13 GB**, portal 73.7 MB. Model weights
+are not baked in — they land in the `models` volume on first start, so the
+download happens once per host rather than once per image pull.
+
 | Service | Image | Why it is there |
 |---|---|---|
 | `api` | built from `./Dockerfile` | The detection pipeline and the HTTP API. |
@@ -96,8 +100,8 @@ embedding it in something else.
 
 **The default image ships CPU-only torch and cannot use a GPU.** That is
 deliberate: the CUDA build bundles the NVIDIA runtime libraries and takes the
-finished image from under 3 GB to **9.13 GB** — measured in CI, not estimated
-— for something nothing in the default configuration can use. Rebuild with
+finished image from **2.13 GB to 9.13 GB** — both measured in CI — for
+something nothing in the default configuration can use. Rebuild with
 the CUDA wheels first:
 
 ```bash

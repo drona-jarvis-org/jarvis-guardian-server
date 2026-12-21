@@ -15,8 +15,8 @@ FROM python:3.12-slim AS build
 
 # CPU-only torch by default. torch on PyPI is the CUDA build and drags in the
 # bundled NVIDIA runtime libraries, which took the finished image to 9.13 GB
-# -- measured, not estimated. Nothing in the default configuration can use
-# them: Presidio's spaCy engine is CPU-only by design, and the optional NER
+# against 2.13 GB with the CPU wheels -- both measured in CI. Nothing in the
+# default configuration can use them: Presidio's spaCy engine is CPU-only by design, and the optional NER
 # ensemble that could use a GPU ships disabled.
 #
 # For a GPU host, build with the CUDA index instead:
