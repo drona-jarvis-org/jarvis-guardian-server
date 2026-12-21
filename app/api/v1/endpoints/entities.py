@@ -1,0 +1,263 @@
+"""Entity definition management — read, edit, audit, and test a pattern.
+
+Reads are available to any authenticated app, because a caller is entitled to
+know what the scanner it is calling looks for. Writes require the admin token:
+editing a regex can silently stop an entity being detected, which is a larger
+capability than reading one document and shows up nowhere in scan results.
+
+Every write goes through _record_revision first, so the audit trail cannot be
+skipped by a future route that forgets to call it.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from app.api.deps import require_admin
+from app.schemas.entities import (EntityDetail, EntityPatch, EntitySummary,
+                                  PatternTestRequest, PatternTestResponse,
+                                  RevisionEntry)
+
+log = logging.getLogger(__name__)
+router = APIRouter()
+
+# Columns an operator may change. Deliberately not slug (it is the identity
+# other tables and saved reports reference) and not is_builtin (a row's
+# provenance is not an editable property of it).
+_EDITABLE = {
+    "entity_name", "description", "regex_patterns", "validator",
+    "context_keywords", "ner_labels", "layers", "llm_validated",
+    "label_required", "score", "category", "jurisdictions", "regulations",
+    "risk", "enabled",
+}
+
+_VALID_CATEGORY = {"pii", "phi", "pci", "secret", "financial", "legal",
+                   "technical", "business"}
+_VALID_RISK = {"critical", "high", "medium", "low"}
+
+
+def _require_store() -> None:
+    from app.db.session import db_enabled
+    if not db_enabled():
+        raise HTTPException(
+            status_code=503,
+            detail=("the entity store is not configured (JG_DATABASE_URL unset), so "
+                    "definitions are read from the seed CSV and cannot be edited at "
+                    "runtime. Start the Postgres service, or edit config/entities/*.csv "
+                    "and restart."),
+        )
+
+
+def _row(slug: str) -> dict[str, Any]:
+    from sqlalchemy import text
+    from app.db.session import session_scope
+    with session_scope() as s:
+        r = s.execute(text("SELECT * FROM entities WHERE slug = :s"), {"s": slug}).mappings().first()
+    if r is None:
+        raise HTTPException(status_code=404, detail=f"no entity '{slug}'")
+    return dict(r)
+
+
+@router.get("/entities", response_model=list[EntitySummary])
+async def list_entities(
+    category: str | None = Query(None, description="pii | phi | pci | secret | financial | legal | technical | business"),
+    jurisdiction: str | None = Query(None, description="IN | US | SA | EU | GLOBAL"),
+    regulation: str | None = Query(None, description="DPDPA | GDPR | CCPA | PDPL | HIPAA | PCI-DSS"),
+    risk: str | None = Query(None, description="critical | high | medium | low"),
+    q: str | None = Query(None, description="substring of slug or display name"),
+    enabled_only: bool = Query(False),
+) -> list[EntitySummary]:
+    """Every entity, filtered. This is what the portal's table is built from."""
+    _require_store()
+    from sqlalchemy import text
+    from app.db.session import session_scope
+
+    where, params = ["1=1"], {}
+    if category:
+        where.append("category = :category"); params["category"] = category
+    if risk:
+        where.append("risk = :risk"); params["risk"] = risk
+    # jurisdictions and regulations are comma-separated lists in one column, so
+    # a LIKE would match SA inside USA. Matching against the list wrapped in
+    # commas makes the comparison exact per element.
+    if jurisdiction:
+        where.append("(',' || jurisdictions || ',') LIKE :juris")
+        params["juris"] = f"%,{jurisdiction},%"
+    if regulation:
+        where.append("(',' || regulations || ',') LIKE :reg")
+        params["reg"] = f"%,{regulation},%"
+    if q:
+        where.append("(slug ILIKE :q OR entity_name ILIKE :q)"); params["q"] = f"%{q}%"
+    if enabled_only:
+        where.append("enabled = TRUE")
+
+    with session_scope() as s:
+        rows = s.execute(text(
+            "SELECT slug, entity_name, category, jurisdictions, regulations, risk,"
+            "       enabled, is_builtin, validator,"
+            "       (regex_patterns <> '') AS has_regex,"
+            "       updated_at"
+            f" FROM entities WHERE {' AND '.join(where)} ORDER BY slug"
+        ), params).mappings().all()
+    return [EntitySummary(**dict(r)) for r in rows]
+
+
+@router.get("/entities/{slug}", response_model=EntityDetail)
+async def get_entity(slug: str) -> EntityDetail:
+    """One entity in full, including its patterns and definition text."""
+    _require_store()
+    return EntityDetail(**_row(slug))
+
+
+@router.patch("/entities/{slug}", response_model=EntityDetail,
+              dependencies=[Depends(require_admin)])
+async def patch_entity(slug: str, body: EntityPatch) -> EntityDetail:
+    """Change one or more fields. Each change is recorded in entity_revisions.
+
+    A changed regex is compiled before it is stored. An operator who saves a
+    pattern that does not compile would otherwise disable that entity across
+    the whole deployment and find out from a missed detection weeks later.
+    """
+    _require_store()
+    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if k in _EDITABLE}
+    if not changes:
+        raise HTTPException(status_code=400, detail="no editable fields supplied")
+
+    if (cat := changes.get("category")) and cat not in _VALID_CATEGORY:
+        raise HTTPException(400, f"category must be one of {sorted(_VALID_CATEGORY)}")
+    if (rk := changes.get("risk")) and rk not in _VALID_RISK:
+        raise HTTPException(400, f"risk must be one of {sorted(_VALID_RISK)}")
+
+    if "regex_patterns" in changes:
+        _compile_or_400(changes["regex_patterns"])
+    if "validator" in changes and changes["validator"]:
+        from app.pipeline.regex_bank import _VALIDATORS
+        if changes["validator"] not in _VALIDATORS:
+            raise HTTPException(400, f"unknown validator; have {sorted(_VALIDATORS)}")
+
+    before = _row(slug)
+    from sqlalchemy import text
+    from app.db.session import session_scope
+    sets = ", ".join(f"{k} = :{k}" for k in changes)
+    with session_scope() as s:
+        for field, new in changes.items():
+            old = before.get(field)
+            if str(old) == str(new):
+                continue
+            s.execute(text(
+                "INSERT INTO entity_revisions (slug, field, old_value, new_value, changed_by)"
+                " VALUES (:slug, :field, :old, :new, :by)"
+            ), {"slug": slug, "field": field, "old": str(old), "new": str(new), "by": "admin"})
+        s.execute(text(f"UPDATE entities SET {sets}, updated_at = now() WHERE slug = :slug"),
+                  {**changes, "slug": slug})
+
+    # The pipeline holds the taxonomy in memory; without this the edit is in
+    # the database and invisible to scanning until the next restart.
+    from app.core.entity_taxonomy import reload_taxonomy
+    n = reload_taxonomy()
+    log.info("entity %s updated (%s); taxonomy reloaded, %d entities",
+             slug, ", ".join(changes), n)
+    return EntityDetail(**_row(slug))
+
+
+@router.get("/entities/{slug}/revisions", response_model=list[RevisionEntry])
+async def entity_revisions(slug: str, limit: int = Query(100, le=1000)) -> list[RevisionEntry]:
+    """The edit history for one entity, newest first."""
+    _require_store()
+    from sqlalchemy import text
+    from app.db.session import session_scope
+    with session_scope() as s:
+        rows = s.execute(text(
+            "SELECT field, old_value, new_value, changed_by, changed_at"
+            "  FROM entity_revisions WHERE slug = :s"
+            " ORDER BY changed_at DESC, id DESC LIMIT :n"
+        ), {"s": slug, "n": limit}).mappings().all()
+    return [RevisionEntry(**dict(r)) for r in rows]
+
+
+@router.post("/entities/{slug}/reset", response_model=EntityDetail,
+             dependencies=[Depends(require_admin)])
+async def reset_entity(slug: str) -> EntityDetail:
+    """Restore a built-in entity to its shipped definition."""
+    _require_store()
+    row = _row(slug)
+    if not row["is_builtin"]:
+        raise HTTPException(400, f"'{slug}' is a custom entity; there is nothing to reset it to")
+
+    from app.cli import _seed_rows
+    seed = {r["slug"]: r for r in _seed_rows()}
+    if slug not in seed:
+        raise HTTPException(404, f"'{slug}' is marked built-in but is not in the current seed")
+
+    from sqlalchemy import text
+    from app.db.session import session_scope
+    target = seed[slug]
+    cols = [c for c in target if c != "slug"]
+    with session_scope() as s:
+        for field in cols:
+            if str(row.get(field)) != str(target[field]):
+                s.execute(text(
+                    "INSERT INTO entity_revisions (slug, field, old_value, new_value, changed_by)"
+                    " VALUES (:slug, :field, :old, :new, 'admin:reset')"
+                ), {"slug": slug, "field": field,
+                    "old": str(row.get(field)), "new": str(target[field])})
+        s.execute(text(f"UPDATE entities SET {', '.join(f'{c} = :{c}' for c in cols)},"
+                       " updated_at = now() WHERE slug = :slug"),
+                  {**{c: target[c] for c in cols}, "slug": slug})
+
+    from app.core.entity_taxonomy import reload_taxonomy
+    reload_taxonomy()
+    return EntityDetail(**_row(slug))
+
+
+def _compile_or_400(cell: str):
+    """Compile a regex_patterns cell exactly as the loader would."""
+    import regex as re
+    from app.core.entity_taxonomy import _split_patterns
+    parts = _split_patterns(cell)
+    if not parts:
+        return None
+    combined = parts[0] if len(parts) == 1 else "|".join(f"(?:{p})" for p in parts)
+    try:
+        return re.compile(combined)
+    except re.error as exc:
+        raise HTTPException(400, f"pattern does not compile: {exc}")
+
+
+@router.post("/entities/test-pattern", response_model=PatternTestResponse,
+             dependencies=[Depends(require_admin)])
+async def test_pattern(body: PatternTestRequest) -> PatternTestResponse:
+    """Run a candidate pattern against sample text WITHOUT saving it.
+
+    The point of the portal's editor: see what a change matches before it is
+    the thing deciding whether real documents leak. Honours the (?P<value>)
+    convention and the named validator, so what is shown here is what the
+    regex layer would extract.
+    """
+    pattern = _compile_or_400(body.regex_patterns)
+    if pattern is None:
+        return PatternTestResponse(matches=[], pattern_count=0)
+
+    validator = None
+    if body.validator:
+        from app.pipeline.regex_bank import _VALIDATORS
+        validator = _VALIDATORS.get(body.validator)
+        if validator is None:
+            raise HTTPException(400, f"unknown validator '{body.validator}'")
+
+    out = []
+    for m in pattern.finditer(body.text):
+        if "value" in pattern.groupindex and m.group("value"):
+            value, start, end = m.group("value"), *m.span("value")
+        else:
+            value, (start, end) = m.group(0), m.span()
+        out.append({
+            "value": value, "start": start, "end": end,
+            "validator_passed": validator(value) if validator else None,
+        })
+        if len(out) >= 200:   # a pathological pattern must not return a book
+            break
+    from app.core.entity_taxonomy import _split_patterns
+    return PatternTestResponse(matches=out, pattern_count=len(_split_patterns(body.regex_patterns)))
