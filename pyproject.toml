@@ -1,0 +1,34 @@
+# Ruff configuration is pinned here so a contributor, CI, and a maintainer
+# running a different ruff version all see the same result. Without a config
+# in the repository, ruff's defaults vary by version and a pull request can
+# fail lint for a rule the author's machine never selected.
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+exclude = [".venv", "venv", "build", "dist"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle
+    "F",    # pyflakes
+    "I",    # import sorting
+    "UP",   # pyupgrade
+    "B",    # bugbear
+    "C4",   # comprehensions
+    "SIM",  # simplify
+]
+ignore = [
+    "E501",    # line length: enforced by the formatter, not worth failing a build
+    "B008",    # function call in a default — this is how FastAPI's Depends() works
+    "SIM108",  # ternary instead of if/else: often less readable, not more
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests deliberately use assert, long literal fixtures, and imports inside
+# fixtures (to control when the app is constructed relative to the environment).
+"tests/*" = ["E402"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]

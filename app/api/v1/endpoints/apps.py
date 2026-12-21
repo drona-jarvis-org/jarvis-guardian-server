@@ -3,7 +3,6 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.api.deps import require_admin
-
 from app.schemas.requests import RegisterAppRequest
 from app.schemas.responses import RegisterAppResponse
 from app.services import app_registry
@@ -27,5 +26,5 @@ async def register_app(body: RegisterAppRequest) -> RegisterAppResponse:
     try:
         result = app_registry.register_app(body.app_name, body.expiry_days)
     except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return RegisterAppResponse(**result)

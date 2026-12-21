@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push: { branches: [main] }
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every mode enables a different set of layers. A test that reads
+        # whatever configuration is ambient passes in one and fails in
+        # another, which is how this suite came to have silent failures.
+        mode: [local, llm, regex]
+        python: ["3.11", "3.12"]
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: guardian
+          POSTGRES_PASSWORD: guardian
+          POSTGRES_DB: guardian_test
+          # UTF8 explicitly: entity definitions carry Arabic and Devanagari
+          # context keywords, and a SQL_ASCII cluster refuses them at seed time.
+          POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 10s
+          --health-timeout 5s --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+
+      - name: Install
+        run: |
+          python -m pip install -U pip
+          pip install -r requirements.txt ruff
+          python -m spacy download en_core_web_lg
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Tests
+        env:
+          JG_MODE: ${{ matrix.mode }}
+          JG_TEST_DATABASE_URL: postgresql+psycopg2://guardian:guardian@localhost:5432/guardian_test
+        run: pytest -q
+
+      - name: Tests without a database
+        env:
+          JG_MODE: ${{ matrix.mode }}
+        run: pytest -q
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      # docs/ENTITIES.md is generated. If it drifts from the seed, the
+      # published entity list is a lie, which for a compliance tool is worse
+      # than having no list.
+      - name: Entity docs are current
+        run: python scripts/gen_entity_docs.py --check
+
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose files are valid
+        run: |
+          cp .env.example .env
+          sed -i 's/^POSTGRES_PASSWORD=/POSTGRES_PASSWORD=ci/' .env
+          sed -i 's/^JG_ADMIN_TOKEN=/JG_ADMIN_TOKEN=ci/' .env
+          docker compose config >/dev/null
+          docker compose -f docker-compose.yml -f docker-compose.gpu.yml config >/dev/null
+      - name: Images build
+        run: |
+          docker build -t jg-api:ci .
+          docker build -t jg-portal:ci ./portal

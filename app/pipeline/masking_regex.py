@@ -4,7 +4,10 @@ and for the mask graph's deterministic node).
 """
 from __future__ import annotations
 
+import logging
 import re
+
+log = logging.getLogger(__name__)
 
 MASK_REGEX_PATTERNS: list[tuple[str, str, int]] = [
     (r'(?i)(password|passwd|pwd|pass)(\s+is\s+|\s*[=:]\s*|\s+)(?!<)([^\s\n]{1,200})', r'\1\2[MASKED]', 0),
@@ -41,7 +44,14 @@ def regex_mask(text: str) -> str:
         try:
             out = re.sub(pattern, repl, out, flags=flags)
         except re.error:
-            pass
+            # A mask pattern that does not compile means the value it covers
+            # comes out UNMASKED, and silence here hides exactly that. The
+            # loop still continues -- one broken pattern must not stop the
+            # other masks from being applied -- but it is logged, because a
+            # masking function that quietly stops masking is the failure this
+            # module exists to prevent.
+            log.error("mask pattern failed to compile, values it covers are "
+                      "NOT masked: %s", pattern, exc_info=True)
     return out
 
 

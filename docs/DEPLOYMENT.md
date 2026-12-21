@@ -1,0 +1,253 @@
+# Deployment
+
+Everything needed to run Jarvis Guardian, from a laptop to a hardened
+air-gapped install.
+
+> **Not yet verified end to end.** The Docker and Compose files in this
+> repository have not been built or run — they were written and reviewed, and
+> the YAML validates, but no `docker build` has been executed against them.
+> Treat the container path as unproven until you have run it, and please open
+> an issue with what broke. The Python application itself is tested: 115 tests
+> pass in every mode, against both the seed CSVs and a live Postgres.
+
+---
+
+## 1. Quick start
+
+```bash
+git clone https://github.com/drona-jarvis-org/jarvis-guardian-server.git
+cd jarvis-guardian-server
+cp .env.example .env
+```
+
+Set the two required values in `.env`:
+
+```bash
+POSTGRES_PASSWORD=$(openssl rand -hex 16)
+JG_ADMIN_TOKEN=$(openssl rand -hex 32)
+```
+
+Then:
+
+```bash
+docker compose up -d
+```
+
+| Service | URL | What it is |
+|---|---|---|
+| API | http://localhost:8600 | detection endpoints, OpenAPI at `/docs` |
+| Portal | http://localhost:8601 | browse and edit entity definitions |
+| Health | http://localhost:8600/health | mode, layers, entity count |
+
+The **first** start downloads the spaCy model (~587 MB) before the API serves
+traffic, so the container is unhealthy for a few minutes. That is expected;
+the healthcheck allows 300 s. Subsequent starts reuse the `models` volume.
+
+Then mint a key for your first caller:
+
+```bash
+curl -X POST http://localhost:8600/api/v1/apps/register \
+  -H "X-Admin-Token: $JG_ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"app_name":"my-service","expiry_days":365}'
+```
+
+The `app_secret` is shown **once** — only its hash is stored.
+
+---
+
+## 2. What the stack contains
+
+| Service | Image | Why it is there |
+|---|---|---|
+| `api` | built from `./Dockerfile` | The detection pipeline and the HTTP API. |
+| `postgres` | `postgres:16-alpine` | Entity definitions and their audit trail. |
+| `redis` | `redis:7-alpine` | Anonymisation pools — the mapping from a real value to its surrogate, so the same input anonymises consistently for the TTL. |
+| `portal` | built from `./portal` | Static management UI on nginx. |
+
+Two deliberate choices:
+
+- **Postgres is not published to the host.** The API reaches it over the
+  compose network. Exposing 5432 would put the definitions and their audit
+  trail on the network for no benefit. Uncomment the `ports:` line only to
+  attach a client.
+- **Redis does not persist.** `--save "" --appendonly no`. The pool maps real
+  values to surrogates; that mapping is precisely the thing not to write to
+  disk. A restart starts a fresh pool.
+
+### Running without the stack
+
+The pipeline runs with no database and no Redis:
+
+```bash
+pip install -r requirements.txt
+python -m spacy download en_core_web_lg
+JG_MODE=local uvicorn app.main:app --port 8600
+```
+
+Definitions then come from `config/entities/*.csv` and cannot be edited at
+runtime. That is the right setup for a developer trying the scanner, and for
+embedding it in something else.
+
+---
+
+## 3. GPU
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+```
+
+Needs the NVIDIA Container Toolkit on the host.
+
+**Only the optional NER ensemble uses the GPU.** Presidio's spaCy engine is
+CPU-only by design, so `regex` mode and the default `local` configuration gain
+nothing from this. Enable at least one ensemble model first
+(`JG_GLINER_ENABLED=true`) or the GPU sits idle. See [MODELS.md](MODELS.md).
+
+---
+
+## 4. Air-gapped installs
+
+Set `JG_OFFLINE=true`. The entrypoint then refuses to download anything and
+fails loudly if a model it needs is missing, rather than hanging on a network
+that will not answer.
+
+Pre-seed the model volume from a machine that does have access:
+
+```bash
+# on a connected machine
+pip download -d ./wheels -r requirements.txt
+python -m spacy download en_core_web_lg
+python - <<'PY'
+from huggingface_hub import snapshot_download
+snapshot_download("urchade/gliner_multi_pii-v1", local_dir="./models/gliner")
+PY
+
+# move ./wheels and ./models across, then
+docker run --rm -v jarvis-guardian_models:/models -v "$PWD/models:/src" \
+  alpine cp -r /src/. /models/
+```
+
+Simplest of all: run `JG_MODE=regex`. It loads no model at all, starts in
+about a second, and needs no preparation — at the cost of the 16 entities that
+have no pattern.
+
+---
+
+## 5. Production notes
+
+### Secrets
+
+`.env` holds a database password and an admin token. It is in `.gitignore`;
+keep it that way. In Kubernetes or ECS, inject the same variables from the
+platform's secret store rather than mounting a file.
+
+Rotate `JG_ADMIN_TOKEN` by changing it and restarting — nothing persists a
+copy. Existing app keys are unaffected; they are separate credentials.
+
+### Logging
+
+Two variables write the **content being scanned** verbatim to disk:
+
+```bash
+JG_LLM_LOG_RAW=false          # full LLM prompt/response bodies
+JG_PIPELINE_TRACE_VALUES=false # the entity values themselves
+```
+
+Both default to off and should stay off outside local debugging. A data
+protection tool that keeps a plaintext copy of everything it inspects has
+created the exposure it was deployed to prevent.
+
+### Scaling
+
+`JG_WORKERS` runs more uvicorn workers. **Each loads its own copy of the
+models**, so four workers is four times the memory — see the sizing table in
+[MODELS.md](MODELS.md). Raise it only once CPU is the bottleneck.
+
+Horizontally, run several `api` containers against one Postgres. The entity
+store is shared, so a definition edited in the portal reaches every replica;
+each replica reloads its taxonomy when it is the one that served the edit, so
+**roll the other replicas** after a change, or wait for their next restart.
+
+> Known gap: there is no cross-replica invalidation. A definition edited on
+> replica A is live there immediately and on replica B only after a restart.
+> Fine for one replica, which is the common case; if you run several and edit
+> definitions often, restart them after a change.
+
+### Reverse proxy
+
+Terminate TLS in front and pass `X-Forwarded-*` — the entrypoint already runs
+uvicorn with `--proxy-headers`. Keep `/api/v1/apps/register` and the entity
+write routes reachable only from your admin network if you can; they are
+token-gated, but defence in depth is cheap here.
+
+### CORS
+
+Closed unless `JG_CORS_ORIGINS` names an origin. Compose sets it to the
+portal's origin. Do not set it to `*`: a scanner holding other people's
+documents must not answer any page that happens to be open in an operator's
+browser.
+
+---
+
+## 6. Operations
+
+```bash
+python -m app.cli check     # what this configuration will actually do
+python -m app.cli migrate   # apply pending migrations
+python -m app.cli seed      # load seed CSVs; existing rows untouched
+python -m app.cli reseed    # overwrite built-ins; custom entities kept
+python -m app.cli export -o entities.csv
+```
+
+`check` is the one to run first when a scan returns less than expected. It
+exits non-zero on the two misconfigurations that otherwise look like a clean
+document: a mode needing an LLM with no provider set, and a database that is
+reachable but empty.
+
+```
+mode                 local
+  regex layer        True
+  ner layer          True
+  llm layer          False
+  precision control  False
+entity store         postgres, 133 enabled entities
+
+configuration is coherent
+```
+
+### Backups
+
+Back up the `postgres` volume. It holds your edited definitions and the audit
+trail — the only state that is not reproducible from the repository. The
+`models` volume is a cache and can be rebuilt by deleting it.
+
+```bash
+docker compose exec -T postgres pg_dump -U guardian guardian | gzip > backup.sql.gz
+```
+
+### Upgrading
+
+```bash
+git pull && docker compose build && docker compose up -d
+```
+
+Migrations run at start and are recorded, so applying twice is a no-op.
+`seed` leaves existing rows **exactly as they are**, including built-ins you
+have edited — an upgrade never silently reverts your tuning. Use `reseed` to
+deliberately take new upstream definitions, which still never touches a custom
+entity.
+
+---
+
+## 7. Troubleshooting
+
+| Symptom | Cause |
+|---|---|
+| `503 administrative endpoints are disabled` | `JG_ADMIN_TOKEN` is not set. |
+| Portal shows "Enter the admin token" | Expected before a token is entered. |
+| Portal cannot reach the API | `JG_CORS_ORIGINS` does not include the portal's origin, or `PORTAL_API_URL` is wrong. It is the **browser's** view of the API, not the container's. |
+| API unhealthy for minutes on first start | The spaCy download. Watch with `docker compose logs -f api`. |
+| Scan returns nothing | Run `app.cli check`. Usually `llm` mode with no provider, or an empty entity store. |
+| `UnicodeEncodeError` while seeding | Postgres created as `SQL_ASCII`. Entity definitions contain Arabic and Devanagari. Recreate with `--encoding=UTF8`. |
+| An entity is never detected | Its pattern may not compile. The API refuses an uncompilable pattern on save, but one hand-edited into a CSV fails at load with the file and line. |

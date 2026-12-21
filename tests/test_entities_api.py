@@ -21,14 +21,16 @@ ADMIN = "test-admin-token-not-a-real-secret"
 def client():
     os.environ["JG_DATABASE_URL"] = DB
     os.environ["JG_ADMIN_TOKEN"] = ADMIN
-    from fastapi.testclient import TestClient
-    from app.db.session import init_db
-    from app.cli import cmd_seed
     import argparse
+
+    from fastapi.testclient import TestClient
+
+    from app.cli import cmd_seed
+    from app.db.session import init_db
     init_db()
     cmd_seed(argparse.Namespace())
-    from app.main import app
     from app.api.deps import require_app_auth, require_app_or_admin
+    from app.main import app
     # App auth is covered by its own test; stubbed here so these tests are
     # about the entity routes and not about minting a key for each one. The
     # entity routes accept either an app pair or the admin token, so both

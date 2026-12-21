@@ -100,7 +100,7 @@ def detect(chunk: str) -> list[dict]:
         # under "-" instead of the request it belongs to, which is precisely
         # the trace you need when one batch of ten is the one failing. A copy
         # per task, not one shared: a Context cannot be entered twice at once.
-        tasks = [(b, lbl, copy_context()) for b, lbl in zip(batches, labels)]
+        tasks = [(b, lbl, copy_context()) for b, lbl in zip(batches, labels, strict=True)]
         with ThreadPoolExecutor(max_workers=workers) as pool:
             results = list(pool.map(lambda t: t[2].run(_detect_batch, chunk, t[0], t[1]), tasks))
         items = [item for batch_items in results for item in batch_items]

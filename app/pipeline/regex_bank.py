@@ -112,7 +112,7 @@ def aba_ok(digits: str) -> bool:
     if len(d) != 9 or not d.isdigit():
         return False
     w = (3, 7, 1, 3, 7, 1, 3, 7, 1)
-    return sum(int(c) * k for c, k in zip(d, w)) % 10 == 0
+    return sum(int(c) * k for c, k in zip(d, w, strict=True)) % 10 == 0
 
 
 def npi_ok(digits: str) -> bool:
@@ -190,7 +190,7 @@ def _resolve_validator(name: str | None, regex: str):
 
 # canonical type -> (pattern, optional checksum fn taking the matched text) —
 # every taxonomy entry that carries a `pattern`, generated once at import time.
-REGEX_BANK: dict[str, tuple["regex.Pattern", "callable | None"]] = {
+REGEX_BANK: dict[str, tuple[regex.Pattern, callable | None]] = {
     e.slug: (regex.compile(e.pattern.regex), _resolve_validator(e.pattern.validator, e.pattern.regex))
     for e in TAXONOMY if e.pattern is not None
 }

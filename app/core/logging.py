@@ -57,7 +57,7 @@ def setup_logging(level: str = "INFO") -> None:
 def _setup_llm_log() -> None:
     """Attach a file handler to jgs.llm, or silence it if disabled."""
     global _raw_enabled, _max_chars
-    from app.core.config import settings          # deferred: config imports nothing from here
+    from app.core.config import settings  # deferred: config imports nothing from here
 
     llm_log.handlers.clear()
     llm_log.propagate = False                     # never leak raw bodies to stdout

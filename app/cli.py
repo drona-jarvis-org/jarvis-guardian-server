@@ -89,6 +89,7 @@ def _write(rows: list[dict[str, Any]], *, overwrite_builtin: bool) -> tuple[int,
     does overwrite built-ins, and it still never touches a custom entity.
     """
     from sqlalchemy import text
+
     from app.db.session import session_scope
 
     cols = ", ".join(_COLUMNS)

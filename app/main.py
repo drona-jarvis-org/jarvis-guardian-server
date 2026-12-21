@@ -17,8 +17,8 @@ from app.api.v1.router import api_router
 from app.core import trace
 from app.core.config import settings
 from app.core.entity_taxonomy import TAXONOMY
-from app.db.session import db_enabled
 from app.core.logging import setup_logging
+from app.db.session import db_enabled
 from app.models import presidio_adapter, registry
 
 log = logging.getLogger(__name__)

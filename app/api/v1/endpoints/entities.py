@@ -16,9 +16,14 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.api.deps import require_admin
-from app.schemas.entities import (EntityDetail, EntityPatch, EntitySummary,
-                                  PatternTestRequest, PatternTestResponse,
-                                  RevisionEntry)
+from app.schemas.entities import (
+    EntityDetail,
+    EntityPatch,
+    EntitySummary,
+    PatternTestRequest,
+    PatternTestResponse,
+    RevisionEntry,
+)
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -52,6 +57,7 @@ def _require_store() -> None:
 
 def _row(slug: str) -> dict[str, Any]:
     from sqlalchemy import text
+
     from app.db.session import session_scope
     with session_scope() as s:
         r = s.execute(text("SELECT * FROM entities WHERE slug = :s"), {"s": slug}).mappings().first()
@@ -72,13 +78,16 @@ async def list_entities(
     """Every entity, filtered. This is what the portal's table is built from."""
     _require_store()
     from sqlalchemy import text
+
     from app.db.session import session_scope
 
     where, params = ["1=1"], {}
     if category:
-        where.append("category = :category"); params["category"] = category
+        where.append("category = :category")
+        params["category"] = category
     if risk:
-        where.append("risk = :risk"); params["risk"] = risk
+        where.append("risk = :risk")
+        params["risk"] = risk
     # jurisdictions and regulations are comma-separated lists in one column, so
     # a LIKE would match SA inside USA. Matching against the list wrapped in
     # commas makes the comparison exact per element.
@@ -89,7 +98,8 @@ async def list_entities(
         where.append("(',' || regulations || ',') LIKE :reg")
         params["reg"] = f"%,{regulation},%"
     if q:
-        where.append("(slug ILIKE :q OR entity_name ILIKE :q)"); params["q"] = f"%{q}%"
+        where.append("(slug ILIKE :q OR entity_name ILIKE :q)")
+        params["q"] = f"%{q}%"
     if enabled_only:
         where.append("enabled = TRUE")
 
@@ -139,6 +149,7 @@ async def patch_entity(slug: str, body: EntityPatch) -> EntityDetail:
 
     before = _row(slug)
     from sqlalchemy import text
+
     from app.db.session import session_scope
     sets = ", ".join(f"{k} = :{k}" for k in changes)
     with session_scope() as s:
@@ -167,6 +178,7 @@ async def entity_revisions(slug: str, limit: int = Query(100, le=1000)) -> list[
     """The edit history for one entity, newest first."""
     _require_store()
     from sqlalchemy import text
+
     from app.db.session import session_scope
     with session_scope() as s:
         rows = s.execute(text(
@@ -192,6 +204,7 @@ async def reset_entity(slug: str) -> EntityDetail:
         raise HTTPException(404, f"'{slug}' is marked built-in but is not in the current seed")
 
     from sqlalchemy import text
+
     from app.db.session import session_scope
     target = seed[slug]
     cols = [c for c in target if c != "slug"]
@@ -215,6 +228,7 @@ async def reset_entity(slug: str) -> EntityDetail:
 def _compile_or_400(cell: str):
     """Compile a regex_patterns cell exactly as the loader would."""
     import regex as re
+
     from app.core.entity_taxonomy import _split_patterns
     parts = _split_patterns(cell)
     if not parts:
@@ -223,7 +237,7 @@ def _compile_or_400(cell: str):
     try:
         return re.compile(combined)
     except re.error as exc:
-        raise HTTPException(400, f"pattern does not compile: {exc}")
+        raise HTTPException(400, f"pattern does not compile: {exc}") from exc
 
 
 @router.post("/entities/test-pattern", response_model=PatternTestResponse,

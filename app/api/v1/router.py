@@ -3,8 +3,16 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 
 from app.api.deps import require_app_auth, require_app_or_admin
-from app.api.v1.endpoints import (anonymise, apps, entities, entity_scan, guardian, mask,
-                                  scan_mask, sensitivity_scan)
+from app.api.v1.endpoints import (
+                                  anonymise,
+                                  apps,
+                                  entities,
+                                  entity_scan,
+                                  guardian,
+                                  mask,
+                                  scan_mask,
+                                  sensitivity_scan,
+)
 
 api_router = APIRouter(prefix="/api/v1")
 
