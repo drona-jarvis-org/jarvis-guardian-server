@@ -97,4 +97,7 @@ jobs:
           docker build -t jg-portal:ci ./portal
           # Size is worth seeing: it is what every deployer pulls, and a jump
           # usually means a dependency arrived that nobody meant to ship.
-          docker images --format '  {{.Repository}}:{{.Tag}}  {{.Size}}'             jg-api:ci jg-portal:ci
+          # One repository per call: `docker images` takes at most one argument.
+          for img in jg-api:ci jg-portal:ci; do
+            docker images --format "  {{.Repository}}:{{.Tag}}  {{.Size}}" "$img"
+          done
