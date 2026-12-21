@@ -6,6 +6,8 @@ that itself.
 """
 from __future__ import annotations
 
+import logging
+import os
 import time
 from contextlib import asynccontextmanager
 
@@ -14,8 +16,12 @@ from fastapi import FastAPI
 from app.api.v1.router import api_router
 from app.core import trace
 from app.core.config import settings
+from app.core.entity_taxonomy import TAXONOMY
+from app.db.session import db_enabled
 from app.core.logging import setup_logging
 from app.models import presidio_adapter, registry
+
+log = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -60,9 +66,33 @@ def create_app() -> FastAPI:
         trace.end_request(started, status=response.status_code)
         return response
 
+    # ── CORS ────────────────────────────────────────────────────────────
+    # The portal is served from its own origin and calls this API from the
+    # browser, so without CORS it is blocked before a request is ever sent.
+    #
+    # Closed unless JG_CORS_ORIGINS names an origin. A scanner holding other
+    # people's documents must not answer any page that happens to be open in
+    # the operator's browser, and `*` with credentials is exactly that. The
+    # compose file sets this to the portal's origin.
+    _origins = [o.strip() for o in os.environ.get("JG_CORS_ORIGINS", "").split(",") if o.strip()]
+    if _origins:
+        from fastapi.middleware.cors import CORSMiddleware
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=_origins,
+            allow_credentials=False,   # auth travels in explicit headers, not cookies
+            allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+            allow_headers=["Content-Type", "X-App-Key", "X-App-Secret", "X-Admin-Token"],
+            max_age=600,
+        )
+        log.info("CORS enabled for: %s", ", ".join(_origins))
+
     @app.get("/health")
     async def health():
         return {"status": "ok", "service": "jarvis_guard_server",
+                "mode": settings.mode,
+                "entity_source": "postgres" if db_enabled() else "seed csv",
+                "entities": len(TAXONOMY),
                 "regex_layer": settings.regex_layer_enabled,
                 "ner_layer": settings.ner_layer_enabled,
                 "llm_layer": settings.llm_layer_enabled,

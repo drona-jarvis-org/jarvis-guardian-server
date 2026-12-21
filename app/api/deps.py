@@ -55,3 +55,30 @@ async def require_admin(x_admin_token: str = Header(default="")) -> str:
     if not hmac.compare_digest(x_admin_token, expected):
         raise HTTPException(status_code=401, detail="invalid or missing X-Admin-Token")
     return x_admin_token
+
+
+async def require_app_or_admin(x_app_key: str = Header(default=""),
+                               x_app_secret: str = Header(default=""),
+                               x_admin_token: str = Header(default="")) -> dict:
+    """Either a registered app or the admin token.
+
+    Reading a definition is allowed to both. An app is entitled to know what
+    the scanner it calls looks for, and an operator holding the admin token is
+    strictly more privileged than any app — requiring them to also mint an app
+    key to READ what they are allowed to REWRITE is friction with no security
+    behind it. Writes still demand the admin token specifically.
+    """
+    import hmac
+
+    expected = _admin_token()
+    if expected and x_admin_token and hmac.compare_digest(x_admin_token, expected):
+        return {"app_name": "admin", "via": "admin-token"}
+
+    app = app_registry.validate(x_app_key, x_app_secret)
+    if not app:
+        raise HTTPException(
+            status_code=401,
+            detail=("provide either a registered X-App-Key/X-App-Secret pair, or "
+                    "the X-Admin-Token"),
+        )
+    return app

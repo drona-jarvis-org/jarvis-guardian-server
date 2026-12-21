@@ -68,3 +68,39 @@ def test_aadhaar_has_no_plain_pattern_entry():
     # app/models/presidio_adapter.py's AadhaarRecognizer instead, and
     # deliberately has no entry in REGEX_BANK at all.
     assert not matches("aadhaar_number", "123456789012")
+
+
+# ── separator normalisation ──────────────────────────────────────────────────
+# An identifier is written with the separators its issuer prints. The patterns
+# capture the value as written, so every checksum has to see through them.
+# Only luhn did, which silently dropped every Aadhaar in the 4-4-4 form that
+# appears on the card itself -- matched by the regex, then rejected by
+# Verhoeff because "3456 7890 9014".isdigit() is false.
+
+def test_aadhaar_accepts_the_printed_4_4_4_form():
+    _require("aadhaar_number")
+    assert matches("aadhaar_number", "345678909014")
+    assert matches("aadhaar_number", "3456 7890 9014")
+    assert matches("aadhaar_number", "3456-7890-9014")
+
+
+def test_aadhaar_still_rejects_a_bad_checksum_in_every_form():
+    _require("aadhaar_number")
+    for bad in ("345678909012", "3456 7890 9012", "3456-7890-9012"):
+        assert not matches("aadhaar_number", bad), bad
+
+
+def test_card_and_iban_normalisation_is_unchanged():
+    _require("payment_card")
+    assert matches("payment_card", "4111 1111 1111 1111")
+    assert matches("payment_card", "4111111111111111")
+    _require("iban")
+    assert matches("iban", "SA03 8000 0000 6080 1016 7519")
+    assert matches("iban", "SA0380000000608010167519")
+
+
+def test_masked_card_is_still_accepted_on_shape():
+    """A masked PAN cannot be checksummed -- most of its digits are gone --
+    but it is still a card number, and it is what appears in statements."""
+    _require("payment_card")
+    assert matches("payment_card", "4111 **** **** 1111")

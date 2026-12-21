@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis Guardian — Management</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">◆</span>
+    <span>Jarvis&nbsp;Guardian</span>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button class="tab is-active" data-view="entities" role="tab">Entities</button>
+    <button class="tab" data-view="scan"     role="tab">Scan console</button>
+    <button class="tab" data-view="status"   role="tab">Status</button>
+  </nav>
+  <div class="auth">
+    <span id="mode-pill" class="pill pill--muted" title="Detection mode">…</span>
+    <button id="auth-btn" class="btn btn--ghost">Admin access</button>
+  </div>
+</header>
+
+<main>
+  <!-- ── Entities ─────────────────────────────────────────────────────── -->
+  <section id="view-entities" class="view is-active">
+    <div class="filters">
+      <input id="f-q" type="search" placeholder="Search name or slug…" autocomplete="off">
+      <select id="f-category" aria-label="Category"><option value="">All categories</option></select>
+      <select id="f-jurisdiction" aria-label="Jurisdiction"><option value="">All jurisdictions</option></select>
+      <select id="f-regulation" aria-label="Regulation"><option value="">All regulations</option></select>
+      <select id="f-risk" aria-label="Risk"><option value="">All risk levels</option></select>
+      <label class="check"><input type="checkbox" id="f-enabled"> Enabled only</label>
+      <span class="spacer"></span>
+      <span id="count" class="muted"></span>
+    </div>
+
+    <div class="table-wrap">
+      <table id="entity-table">
+        <thead>
+          <tr>
+            <th>Entity</th><th>Category</th><th>Jurisdiction</th>
+            <th>Regulations</th><th>Risk</th><th>Detection</th><th></th>
+          </tr>
+        </thead>
+        <tbody id="entity-body"></tbody>
+      </table>
+      <p id="entity-empty" class="empty" hidden></p>
+    </div>
+  </section>
+
+  <!-- ── Scan console ─────────────────────────────────────────────────── -->
+  <section id="view-scan" class="view">
+    <div class="panel">
+      <h2>Scan console</h2>
+      <p class="muted">Run text through the live pipeline, exactly as an API caller would.
+         Requires an app key &mdash; mint one with the CLI or the admin API.</p>
+      <div class="field-row">
+        <label>App key <input id="scan-key" type="text" autocomplete="off" spellcheck="false"></label>
+        <label>App secret <input id="scan-secret" type="password" autocomplete="off"></label>
+      </div>
+      <label class="block">Text to scan
+        <textarea id="scan-text" rows="9" spellcheck="false"
+                  placeholder="Paste a document here…"></textarea></label>
+      <div class="actions">
+        <button id="scan-run" class="btn btn--primary">Scan</button>
+        <span id="scan-status" class="muted"></span>
+      </div>
+      <div id="scan-results"></div>
+    </div>
+  </section>
+
+  <!-- ── Status ───────────────────────────────────────────────────────── -->
+  <section id="view-status" class="view">
+    <div class="panel">
+      <h2>Deployment</h2>
+      <dl id="status-list" class="kv"></dl>
+    </div>
+  </section>
+</main>
+
+<!-- ── Entity detail drawer ───────────────────────────────────────────── -->
+<div id="drawer" class="drawer" hidden>
+  <div class="drawer__scrim" data-close></div>
+  <aside class="drawer__panel" role="dialog" aria-modal="true" aria-labelledby="d-title">
+    <header class="drawer__head">
+      <div>
+        <h2 id="d-title"></h2>
+        <code id="d-slug" class="muted"></code>
+      </div>
+      <button class="btn btn--ghost" data-close aria-label="Close">✕</button>
+    </header>
+
+    <div class="drawer__body">
+      <div id="d-readonly-note" class="note note--warn" hidden>
+        Read-only &mdash; enter the admin token to edit.
+      </div>
+
+      <label class="block">Definition
+        <span class="hint">Sent verbatim to the LLM layer as this entity's meaning.</span>
+        <textarea id="d-description" rows="7" spellcheck="false"></textarea></label>
+
+      <label class="block">Patterns
+        <span class="hint">One regex per line. <code>(?P&lt;value&gt;…)</code> marks the part to
+          extract when the pattern also matches a label &mdash; only one alternative may define it.</span>
+        <textarea id="d-regex" rows="6" spellcheck="false" class="mono"></textarea></label>
+
+      <div class="field-row">
+        <label>Validator
+          <select id="d-validator">
+            <option value="">none</option>
+            <option value="luhn">luhn</option>
+            <option value="verhoeff">verhoeff</option>
+            <option value="mod97">mod97 (IBAN)</option>
+            <option value="aba">aba (US routing)</option>
+            <option value="luhn_npi">luhn_npi (US NPI)</option>
+          </select></label>
+        <label>Risk
+          <select id="d-risk">
+            <option>critical</option><option>high</option>
+            <option>medium</option><option>low</option>
+          </select></label>
+        <label>Category
+          <select id="d-category">
+            <option>pii</option><option>phi</option><option>pci</option>
+            <option>secret</option><option>financial</option><option>legal</option>
+            <option>technical</option><option>business</option>
+          </select></label>
+      </div>
+
+      <div class="field-row">
+        <label>Jurisdictions <input id="d-jurisdictions" type="text" spellcheck="false"></label>
+        <label>Regulations <input id="d-regulations" type="text" spellcheck="false"></label>
+      </div>
+
+      <label class="block">Context keywords
+        <span class="hint">Split on commas <em>and whitespace</em> &mdash; a multi-word phrase
+          becomes separate keywords, so "account number" matches "Order number" too.</span>
+        <input id="d-context" type="text" spellcheck="false"></label>
+
+      <div class="toggles">
+        <label class="check"><input type="checkbox" id="d-enabled"> Enabled</label>
+        <label class="check"><input type="checkbox" id="d-label-required">
+          Require a context keyword nearby</label>
+        <label class="check"><input type="checkbox" id="d-llm-validated"> LLM-validated</label>
+      </div>
+
+      <!-- live pattern tester -->
+      <section class="tester">
+        <h3>Test these patterns</h3>
+        <p class="hint">Runs against the text below without saving. This is what the
+           regex layer would extract.</p>
+        <textarea id="t-text" rows="4" spellcheck="false"
+                  placeholder="Paste sample text…"></textarea>
+        <div class="actions">
+          <button id="t-run" class="btn">Run test</button>
+          <span id="t-status" class="muted"></span>
+        </div>
+        <div id="t-results"></div>
+      </section>
+
+      <section class="revisions">
+        <h3>Change history</h3>
+        <div id="d-revisions" class="muted">…</div>
+      </section>
+    </div>
+
+    <footer class="drawer__foot">
+      <button id="d-reset" class="btn btn--ghost" title="Restore the shipped definition">Reset to shipped</button>
+      <span class="spacer"></span>
+      <span id="d-status" class="muted"></span>
+      <button id="d-save" class="btn btn--primary">Save changes</button>
+    </footer>
+  </aside>
+</div>
+
+<!-- ── Admin token dialog ─────────────────────────────────────────────── -->
+<div id="auth-modal" class="drawer" hidden>
+  <div class="drawer__scrim" data-close-auth></div>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="a-title">
+    <h2 id="a-title">Admin access</h2>
+    <p class="muted">The admin token authorises changes to what a scan looks for.
+       It is held in this tab only and is cleared when the tab closes.</p>
+    <label class="block">Token
+      <input id="a-token" type="password" autocomplete="off"></label>
+    <div class="actions">
+      <button id="a-clear" class="btn btn--ghost">Clear</button>
+      <span class="spacer"></span>
+      <button id="a-save" class="btn btn--primary">Use token</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
