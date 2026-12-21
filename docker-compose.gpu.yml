@@ -5,6 +5,16 @@
 # (GLiNER / token-classification) uses the GPU. Presidio's spaCy engine is
 # CPU-only by design and does not change here, so `regex` mode gains nothing
 # from this file.
+#
+# IMPORTANT: the default image ships CPU-only torch, because the CUDA build
+# and its bundled NVIDIA libraries take the image from under 3 GB to 9.13 GB
+# for something the default configuration cannot use. This file alone will
+# NOT give you a GPU -- rebuild with the CUDA wheels first:
+#
+#   docker compose build --build-arg TORCH_INDEX_URL=https://pypi.org/simple api
+#
+# And enable at least one ensemble model (JG_GLINER_ENABLED=true), or the GPU
+# sits idle with nothing scheduled on it.
 services:
   api:
     environment:

@@ -65,9 +65,14 @@ from the taxonomy, not from `config.yml`.
 
 | | CPU | GPU |
 |---|---|---|
-| How | the default | `docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d` |
+| How | the default | rebuild with the CUDA wheels, then `docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d` |
 | Needs | nothing | NVIDIA Container Toolkit; `JG_DEVICE=cuda` |
 | Affects | everything | **the ensemble only** |
+
+The shipped image carries **CPU-only torch**. The CUDA build takes it from
+under 3 GB to 9.13 GB for something the default configuration cannot use, so
+a GPU host rebuilds:
+`docker compose build --build-arg TORCH_INDEX_URL=https://pypi.org/simple api`.
 
 Presidio's spaCy engine is CPU-only whatever is installed, so `regex` mode and
 the Presidio half of `local` mode gain nothing from a GPU. Turn the ensemble
