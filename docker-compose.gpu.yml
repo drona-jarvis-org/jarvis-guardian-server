@@ -1,0 +1,19 @@
+# GPU override. Use alongside the base file:
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+#
+# Needs the NVIDIA Container Toolkit on the host. Only the NER ensemble
+# (GLiNER / token-classification) uses the GPU. Presidio's spaCy engine is
+# CPU-only by design and does not change here, so `regex` mode gains nothing
+# from this file.
+services:
+  api:
+    environment:
+      JG_DEVICE: cuda
+      NVIDIA_VISIBLE_DEVICES: ${NVIDIA_VISIBLE_DEVICES:-all}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: ${JG_GPU_COUNT:-1}
+              capabilities: [gpu]

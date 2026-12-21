@@ -67,7 +67,75 @@ def verhoeff_ok(digits: str) -> bool:
     return c == 0
 
 
-_VALIDATORS = {"luhn": luhn_ok, "verhoeff": verhoeff_ok}
+def mod97_ok(value: str) -> bool:
+    """True if `value` is an IBAN with a valid ISO 7064 mod-97 check.
+
+    The check is what separates an IBAN from any other string that opens with
+    two letters and two digits. Without it the Saudi IBAN pattern -- SA then
+    22 alphanumerics -- matches a great many reference numbers that merely
+    look like one.
+
+    Procedure (ISO 13616): strip separators, move the first four characters to
+    the end, replace each letter by its position in the alphabet plus 9, and
+    the resulting integer must be congruent to 1 modulo 97.
+    """
+    v = re.sub(r"[ -]", "", value).upper()
+    # 15 (Norway) to 34 (Malta) is the full defined range of IBAN lengths.
+    if not (15 <= len(v) <= 34) or not v[:2].isalpha() or not v[2:4].isdigit():
+        return False
+    rearranged = v[4:] + v[:4]
+    digits = []
+    for ch in rearranged:
+        if ch.isdigit():
+            digits.append(ch)
+        elif "A" <= ch <= "Z":
+            digits.append(str(ord(ch) - 55))   # A -> 10 ... Z -> 35
+        else:
+            return False
+    # int() on the whole string would build a 40-digit number; folding keeps
+    # it small and is the standard way the check is implemented.
+    rem = 0
+    for ch in "".join(digits):
+        rem = (rem * 10 + int(ch)) % 97
+    return rem == 1
+
+
+def aba_ok(digits: str) -> bool:
+    """True if `digits` is a 9-digit US ABA routing number with a valid check.
+
+    The weighting is fixed by the American Bankers Association: 3,7,1
+    repeating, and the weighted sum must be divisible by 10. A bare nine
+    digits is otherwise indistinguishable from half the reference numbers in
+    a payments file.
+    """
+    d = re.sub(r"[ -]", "", digits)
+    if len(d) != 9 or not d.isdigit():
+        return False
+    w = (3, 7, 1, 3, 7, 1, 3, 7, 1)
+    return sum(int(c) * k for c, k in zip(d, w)) % 10 == 0
+
+
+def npi_ok(digits: str) -> bool:
+    """True if `digits` is a valid 10-digit US National Provider Identifier.
+
+    An NPI is Luhn-checked, but not over itself: the standard prefixes the
+    constant 80840 (the health-industry issuer identifier) before running
+    Luhn. Checking the bare ten digits rejects every real NPI, which is why
+    this is a separate validator and not a reuse of luhn_ok.
+    """
+    d = re.sub(r"[ -]", "", digits)
+    if len(d) != 10 or not d.isdigit():
+        return False
+    return luhn_ok("80840" + d)
+
+
+_VALIDATORS = {
+    "luhn": luhn_ok,
+    "verhoeff": verhoeff_ok,
+    "mod97": mod97_ok,
+    "aba": aba_ok,
+    "luhn_npi": npi_ok,
+}
 
 # Characters a masked card number is written with — asterisk, X (either case),
 # and the bullet used in printed statements.
