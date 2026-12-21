@@ -68,6 +68,7 @@ FROM this table.
 from __future__ import annotations
 
 import csv
+import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -84,8 +85,13 @@ from pathlib import Path
 # fixed-width pattern"), which would have dropped 9 of the table's patterns.
 import regex as re
 
+_log = logging.getLogger(__name__)
+
 _ROOT = Path(__file__).resolve().parents[2]
-_CSV_PATH = Path(os.environ.get("JGS_TAXONOMY_CSV", _ROOT / "config" / "entity_taxonomy.csv"))
+# The seed. Every *.csv here is read and merged, later files winning on a
+# duplicate slug, so the set can be split per jurisdiction for reviewable
+# diffs and an operator can delete a file they have no use for.
+_SEED_DIR = Path(os.environ.get("JG_TAXONOMY_DIR", _ROOT / "config" / "entities"))
 
 
 @dataclass(frozen=True)
@@ -202,7 +208,7 @@ def _truncation_hint(cell: str) -> str:
             ) if cell.rstrip().endswith(_TRUNCATION_MARKER) else ""
 
 
-def _build_pattern(row: dict, slug: str, lineno: int) -> Pattern | None:
+def _build_pattern(row: dict, slug: str, origin: str, lineno: int) -> Pattern | None:
     """One Pattern from a row, or None when the row carries no regex.
 
     Multiple alternatives are joined with `|`, matching how the hand-written
@@ -224,7 +230,7 @@ def _build_pattern(row: dict, slug: str, lineno: int) -> Pattern | None:
         re.compile(regex)
     except re.error as exc:
         raise RuntimeError(
-            f"{_CSV_PATH}:{lineno}: entity '{slug}' has an invalid regex_patterns "
+            f"{origin}:{lineno}: entity '{slug}' has an invalid regex_patterns "
             f"cell — {exc}.{_truncation_hint(cell)}\n"
             f"  combined regex: {regex[:200]}{'...' if len(regex) > 200 else ''}"
         ) from exc
@@ -244,25 +250,67 @@ def _build_pattern(row: dict, slug: str, lineno: int) -> Pattern | None:
     )
 
 
-def _load(path: Path) -> list[TaxonomyEntry]:
-    """Read the CSV into TaxonomyEntry objects.
+def _seed_rows() -> list[tuple[str, int, dict]]:
+    """(origin, lineno, row) for every row in every seed CSV."""
+    if not _SEED_DIR.is_dir():
+        raise RuntimeError(
+            f"entity seed directory not found: {_SEED_DIR}\n"
+            "Every detection layer and both LLM prompts are built from it. Restore "
+            "the directory, or point JG_TAXONOMY_DIR at it."
+        )
+    out: list[tuple[str, int, dict]] = []
+    for path in sorted(_SEED_DIR.glob("*.csv")):
+        with path.open(encoding="utf-8-sig", newline="") as fh:
+            for lineno, row in enumerate(csv.DictReader(fh), start=2):
+                out.append((str(path), lineno, row))
+    if not out:
+        raise RuntimeError(f"no entity rows in any CSV under {_SEED_DIR}")
+    return out
+
+
+def _db_rows() -> list[tuple[str, int, dict]] | None:
+    """Rows from the entity store, or None to fall back to the seed.
+
+    None, not an exception: a definitions database that is down must not stop
+    the scanner, because the alternative is a scanner that refuses to scan.
+    It falls back to the definitions it shipped with and says so in the log.
+    """
+    try:
+        from app.db.session import db_enabled, fetch_entities
+    except Exception:          # sqlalchemy not installed — a valid install
+        return None
+    if not db_enabled():
+        return None
+    rows = fetch_entities()
+    if not rows:
+        return None
+    # Normalise to the shape the CSV reader produces -- every cell a string.
+    # Postgres hands back a REAL as a float and a BOOLEAN as a bool, and the
+    # row parsing below calls .strip() on cells; one input contract for _load
+    # is worth more than two readers that each have to know the other's types.
+    def _cell(v: object) -> str:
+        if v is None:
+            return ""
+        if isinstance(v, bool):
+            return "true" if v else "false"
+        return str(v)
+
+    return [("entity store", i, {k: _cell(v) for k, v in r.items()})
+            for i, r in enumerate(rows, start=1)]
+
+
+def _load(rows: list[tuple[str, int, dict]]) -> list[TaxonomyEntry]:
+    """Build TaxonomyEntry objects from (origin, lineno, row) triples.
 
     Fails LOUDLY. This table is what every detection layer and both LLM prompts
-    are built from, so a missing or empty file must not degrade quietly into
+    are built from, so a missing or empty source must not degrade quietly into
     "zero entities configured" — that looks exactly like "content is clean" at
     every layer above, which is the worst possible failure for a detector.
     """
-    if not path.exists():
-        raise RuntimeError(
-            f"entity taxonomy CSV not found: {path}\n"
-            "Every detection layer and both LLM prompts are built from it. Restore "
-            "the file, or point JGS_TAXONOMY_CSV at it."
-        )
-
     entries: list[TaxonomyEntry] = []
     seen: set[str] = set()
-    with path.open(encoding="utf-8-sig", newline="") as fh:
-        for lineno, row in enumerate(csv.DictReader(fh), start=2):
+    if True:
+        for path, lineno, row in rows:
             slug = (row.get("slug") or "").strip()
             if not slug or slug.startswith("#"):
                 continue
@@ -283,7 +331,7 @@ def _load(path: Path) -> list[TaxonomyEntry]:
                 slug=slug,
                 name=name,
                 description=description,
-                pattern=_build_pattern(row, slug, lineno),
+                pattern=_build_pattern(row, slug, path, lineno),
                 aliases=_multi(row.get("ner_labels", ""), split_whitespace=False),
                 layers=_multi(row.get("layers", ""), split_whitespace=False),
                 llm_validated=(row.get("llm_validated") or "").strip().lower() in _TRUE,
@@ -291,12 +339,39 @@ def _load(path: Path) -> list[TaxonomyEntry]:
 
     if not entries:
         raise RuntimeError(
-            f"{path} contains no entity rows — the pipeline would detect nothing "
-            "while reporting every scan as clean."
+            "the entity taxonomy contains no rows — the pipeline would detect "
+            "nothing while reporting every scan as clean."
         )
     return entries
 
 
-TAXONOMY: list[TaxonomyEntry] = _load(_CSV_PATH)
+def load_taxonomy() -> list[TaxonomyEntry]:
+    """The live taxonomy: the entity store if it has rows, else the seed."""
+    rows = _db_rows()
+    if rows is not None:
+        _log.info("entity taxonomy: %d entities from the entity store", len(rows))
+        return _load(rows)
+    entries = _load(_seed_rows())
+    _log.info("entity taxonomy: %d entities from the seed under %s",
+              len(entries), _SEED_DIR)
+    return entries
+
+
+TAXONOMY: list[TaxonomyEntry] = load_taxonomy()
 
 TAXONOMY_BY_SLUG: dict[str, TaxonomyEntry] = {e.slug: e for e in TAXONOMY}
+
+
+def reload_taxonomy() -> int:
+    """Re-read the taxonomy in place after an edit. Returns the entity count.
+
+    TAXONOMY is mutated rather than rebound because modules imported it by
+    value at startup (`from ... import TAXONOMY`); rebinding the name here
+    would leave every one of them holding the old list and the reload would
+    appear to do nothing.
+    """
+    fresh = load_taxonomy()
+    TAXONOMY[:] = fresh
+    TAXONOMY_BY_SLUG.clear()
+    TAXONOMY_BY_SLUG.update({e.slug: e for e in fresh})
+    return len(fresh)
