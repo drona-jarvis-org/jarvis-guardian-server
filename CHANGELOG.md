@@ -101,8 +101,9 @@ private repository, audited, and prepared for public use.
 
 ### Known gaps
 
-- The Docker and Compose files have **not been built or run**. The YAML
-  validates and the application is tested, but the container path is unproven.
+- CI builds both images and validates the Compose files, but the **running
+  stack has not been exercised end to end** — services up together, Postgres
+  seeded, a scan through the API.
 - No cross-replica cache invalidation: a definition edited on one replica is
   live there immediately and on others only after a restart.
 - The System One decision models (Laya, Kev, Jev) are documented but not wired

@@ -3,12 +3,13 @@
 Everything needed to run Jarvis Guardian, from a laptop to a hardened
 air-gapped install.
 
-> **Not yet verified end to end.** The Docker and Compose files in this
-> repository have not been built or run — they were written and reviewed, and
-> the YAML validates, but no `docker build` has been executed against them.
-> Treat the container path as unproven until you have run it, and please open
-> an issue with what broke. The Python application itself is tested: 115 tests
-> pass in every mode, against both the seed CSVs and a live Postgres.
+> **Partially verified.** CI builds both images and validates both Compose
+> files on every push, so the Dockerfiles are known to build. What has *not*
+> been exercised is the running stack end to end — bringing the services up
+> together, seeding Postgres and scanning through the API. Treat that last
+> step as unproven and please open an issue if it breaks. The Python
+> application itself is well covered: 115 tests pass in every mode, against
+> both the seed CSVs and a live Postgres.
 
 ---
 
@@ -93,7 +94,14 @@ embedding it in something else.
 
 ## 3. GPU
 
+**The default image ships CPU-only torch and cannot use a GPU.** That is
+deliberate: the CUDA build bundles the NVIDIA runtime libraries and takes the
+finished image from under 3 GB to **9.13 GB** — measured in CI, not estimated
+— for something nothing in the default configuration can use. Rebuild with
+the CUDA wheels first:
+
 ```bash
+docker compose build --build-arg TORCH_INDEX_URL=https://pypi.org/simple api
 docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
 ```
 
@@ -102,7 +110,8 @@ Needs the NVIDIA Container Toolkit on the host.
 **Only the optional NER ensemble uses the GPU.** Presidio's spaCy engine is
 CPU-only by design, so `regex` mode and the default `local` configuration gain
 nothing from this. Enable at least one ensemble model first
-(`JG_GLINER_ENABLED=true`) or the GPU sits idle. See [MODELS.md](MODELS.md).
+(`JG_GLINER_ENABLED=true`) or the GPU sits idle with nothing scheduled on it.
+See [MODELS.md](MODELS.md).
 
 ---
 

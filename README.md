@@ -87,8 +87,9 @@ docker compose up -d
 The first start downloads a ~587 MB language model before serving. After
 that it is instant.
 
-> The container path has **not been verified end to end** — see the note at
-> the top of [DEPLOYMENT.md](docs/DEPLOYMENT.md). To run it without Docker:
+> CI builds both images on every push, but the running stack has not been
+> exercised end to end — see the note at the top of
+> [DEPLOYMENT.md](docs/DEPLOYMENT.md). To run it without Docker:
 > `pip install -r requirements.txt && python -m spacy download en_core_web_lg`
 > then `uvicorn app.main:app --port 8600`.
 

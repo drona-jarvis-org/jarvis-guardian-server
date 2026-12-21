@@ -13,6 +13,18 @@
 # ── build ────────────────────────────────────────────────────────────────────
 FROM python:3.12-slim AS build
 
+# CPU-only torch by default. torch on PyPI is the CUDA build and drags in the
+# bundled NVIDIA runtime libraries, which took the finished image to 9.13 GB
+# -- measured, not estimated. Nothing in the default configuration can use
+# them: Presidio's spaCy engine is CPU-only by design, and the optional NER
+# ensemble that could use a GPU ships disabled.
+#
+# For a GPU host, build with the CUDA index instead:
+#   docker build --build-arg TORCH_INDEX_URL=https://pypi.org/simple -t jarvis-guardian .
+# and run with docker-compose.gpu.yml. A CPU-only image cannot use a GPU
+# however the container is started, so that rebuild is required, not optional.
+ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu
+
 ENV PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
@@ -24,9 +36,16 @@ WORKDIR /w
 COPY requirements.txt .
 # Installed into a venv so the whole tree copies to the runtime stage as one
 # directory, with no second resolve.
+#
+# torch goes in first from its own index so the CPU build is what lands;
+# requirements.txt then resolves against an already-satisfied torch. --extra-
+# index-url rather than --index-url, because everything else comes from PyPI.
 RUN python -m venv /opt/venv \
  && /opt/venv/bin/pip install --upgrade pip \
- && /opt/venv/bin/pip install -r requirements.txt
+ && /opt/venv/bin/pip install --extra-index-url "${TORCH_INDEX_URL}" \
+        "$(grep -E '^torch==' requirements.txt)" \
+ && /opt/venv/bin/pip install --extra-index-url "${TORCH_INDEX_URL}" \
+        -r requirements.txt
 
 # ── runtime ──────────────────────────────────────────────────────────────────
 FROM python:3.12-slim AS runtime
