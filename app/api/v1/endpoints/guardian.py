@@ -15,7 +15,11 @@ from fastapi import APIRouter, HTTPException
 from app.api.offload import run_blocking
 from app.core.config import settings
 from app.schemas.requests import GuardianExtractRequest, GuardianMaskRequest, GuardianScanRequest
-from app.schemas.responses import GuardianExtractResponse, GuardianMaskResponse, GuardianScanResponse
+from app.schemas.responses import (
+    GuardianExtractResponse,
+    GuardianMaskResponse,
+    GuardianScanResponse,
+)
 from app.services import guardian_service
 
 router = APIRouter()

@@ -11,8 +11,19 @@ from __future__ import annotations
 from app.core.entity_taxonomy import TAXONOMY, TAXONOMY_BY_SLUG
 from app.core.logging import pipeline_log as logger
 from app.core.prompts import (
-    ADDRESS, ALL_TYPES, BANK_ACCOUNT, CVV, DATE_OF_BIRTH, EMAIL, ORGANIZATION,
-    PAYMENT_CARD, PERSON_NAME, PHONE, REFERENCE_ID, URL, USERNAME,
+    ADDRESS,
+    ALL_TYPES,
+    BANK_ACCOUNT,
+    CVV,
+    DATE_OF_BIRTH,
+    EMAIL,
+    ORGANIZATION,
+    PAYMENT_CARD,
+    PERSON_NAME,
+    PHONE,
+    REFERENCE_ID,
+    URL,
+    USERNAME,
 )
 
 __all__ = [

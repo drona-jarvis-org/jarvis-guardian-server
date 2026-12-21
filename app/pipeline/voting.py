@@ -66,7 +66,7 @@ def load_rules(raw: dict | None) -> None:
     parsed: dict[str, list[frozenset[str]]] = {HIGH: [], MEDIUM: []}
     for bucket in (HIGH, MEDIUM):
         for combo in raw.get(bucket, []) or []:
-            layers = frozenset(l for l in combo if l in ALL_LAYERS)
+            layers = frozenset(name for name in combo if name in ALL_LAYERS)
             if layers:
                 parsed[bucket].append(layers)
     if parsed[HIGH] or parsed[MEDIUM]:
@@ -86,7 +86,7 @@ def confidence_for(layers: set[str]) -> str:
 
 
 def describe(layers: set[str]) -> str:
-    return "+".join(l for l in ALL_LAYERS if l in layers) or "none"
+    return "+".join(name for name in ALL_LAYERS if name in layers) or "none"
 
 
 def needs_precision_check(layers: set[str]) -> bool:

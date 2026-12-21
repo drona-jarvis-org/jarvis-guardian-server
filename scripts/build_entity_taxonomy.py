@@ -312,7 +312,7 @@ VALIDATORS = {
 
 def read_csv(path: Path) -> list[dict]:
     with path.open(encoding="utf-8-sig", newline="") as fh:
-        return [r for r in csv.DictReader(fh)]
+        return list(csv.DictReader(fh))
 
 
 def slugify(name: str) -> str:
@@ -367,7 +367,7 @@ def build(entities_path: Path, terms_path: Path, out_path: Path) -> None:
             try:
                 regex.compile(p)
             except regex.error as exc:
-                raise SystemExit(f"'{name}': pattern does not compile — {exc}\n  {p}")
+                raise SystemExit(f"'{name}': pattern does not compile — {exc}\n  {p}") from exc
 
         rows.append({
             "slug": slug,

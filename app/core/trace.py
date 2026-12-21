@@ -166,7 +166,7 @@ class stage:
         self._out: list[dict] | None = None
         self._t0 = 0.0
 
-    def __enter__(self) -> "stage":
+    def __enter__(self) -> stage:
         self._t0 = time.monotonic()
         return self
 

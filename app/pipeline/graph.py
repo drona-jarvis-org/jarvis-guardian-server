@@ -46,8 +46,15 @@ from langgraph.graph import END, START, StateGraph
 from app.core import trace
 from app.core.config import settings
 from app.models import presidio_adapter, registry
-from app.pipeline import (clustering, context_window, entity_match, llm_layer,
-                          ner_layer, regex_layer, voting)
+from app.pipeline import (
+    clustering,
+    context_window,
+    entity_match,
+    llm_layer,
+    ner_layer,
+    regex_layer,
+    voting,
+)
 from app.pipeline.chunking import chunk_text
 from app.pipeline.precision_engine import LOW, downgrade, upgrade
 from app.pipeline.state import GuardState
