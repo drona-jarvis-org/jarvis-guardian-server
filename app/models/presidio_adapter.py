@@ -1,0 +1,285 @@
+r"""
+Presidio (https://github.com/microsoft/presidio, `presidio-analyzer` on PyPI)
+adapter — the home for BOTH the regex layer and half of the NER layer in the
+three-layer pipeline (see app/pipeline/graph.py).
+
+Detection only — Presidio's anonymizer package is never imported here.
+CPU-only: `spacy.require_cpu()` runs before the NLP engine loads, so no GPU is
+ever used regardless of what's installed.
+
+One `analyze()` call serves two layers. Presidio tags every result with which
+recognizer produced it (`recognition_metadata['recognizer_name']`); a result
+from `SpacyRecognizer` is a statistical NER guess (the NER layer), everything
+else — Presidio's built-in pattern recognizers (email, IP, credit card with
+Luhn, US SSN, IBAN, ...) plus our own data-driven ones below — is a
+deterministic regex/format match (the regex layer). predict() runs analyze()
+once and splits the results by that tag.
+
+Every recognizer we register ourselves is generated straight from
+app/core/entity_taxonomy.py's TAXONOMY table: one GenericPatternRecognizer per
+entry that carries a `pattern` (regex + optional checksum validator +
+optional mandatory label-gate), registered under that entry's own slug. Add
+an entry with a pattern to the taxonomy and it becomes a live Presidio
+recognizer with no other code change here — this is "shift all regex into
+Presidio," taken literally: the taxonomy CSV IS the regex bank.
+
+Aadhaar is the one hand-written exception: its evidence rule is "12 digits
+AND (valid Verhoeff check digit OR an explicit label nearby)" — an OR between
+a checksum and a label, not the simple AND-of-checks every other pattern
+entry uses — so it needs its own analyze(), same as before.
+
+Every RecognizerResult we emit carries a recognizer name distinct per taxonomy
+entry ("pattern:<slug>") in its recognition_metadata, and predict() folds that
+into EntityHit.model as "presidio:<recognizer_name>" — this is what makes
+Presidio's specific contribution attributable in the pipeline trace log
+(previously every hit, from any recognizer, was tagged just "presidio",
+making it impossible to tell from the trace whether a match came from our own
+patterns, a Presidio built-in, or the spaCy NER model at all).
+"""
+from __future__ import annotations
+
+import re
+
+from presidio_analyzer import EntityRecognizer, RecognizerResult
+
+from app.core import prompts
+from app.core.config import settings
+from app.core.entity_taxonomy import AADHAAR_SLUG, TAXONOMY
+from app.core.logging import log_slm_request, log_slm_response, pipeline_log
+from app.models.base import EntityHit
+from app.pipeline.entity_types import normalize_type
+from app.pipeline.regex_bank import REGEX_BANK, verhoeff_ok
+
+_analyzer = None
+_loaded = False
+
+_NER_RECOGNIZER = "SpacyRecognizer"
+
+# `re` here is only for the small hand-written helpers below. Every TAXONOMY
+# pattern arrives already compiled by app/pipeline/regex_bank.py, with the
+# `regex` engine — see that module for why the stdlib engine cannot run them.
+_LABEL_WINDOW = 42
+_AADHAAR_LABEL = re.compile(r"(aadhaar|aadhar|adhaar|uidai|\buid\b)", re.I)
+
+# Ceiling on how long ONE taxonomy pattern may scan ONE chunk. The patterns are
+# authored in a CSV by whoever maintains the taxonomy, and several use bounded
+# but generous fills ("[\s\S]{0,200}?" between a label and its value) that can
+# backtrack badly on adversarial or machine-generated input. Without a ceiling,
+# one such pattern meeting one such chunk stops the whole scan — and because a
+# detector that hangs looks, from every layer above, exactly like a detector
+# that found nothing, this is the failure mode most worth bounding. `regex`
+# raises TimeoutError at the limit; we log which pattern hit it and keep the
+# results the other recognizers produced.
+_PATTERN_TIMEOUT_S = 2.0
+
+
+def _span(m) -> tuple[int, int]:
+    """The span to report for a match.
+
+    A label-prefixed pattern matches "Routing Number 021000021" but should
+    report only "021000021", so those patterns wrap the value half in a group
+    named `value` (scripts/build_entity_taxonomy.py writes it). The label still
+    has to match — that is what makes the pattern specific — it just is not
+    part of the answer. Reporting the label too would put it inside the
+    anonymisation tag (deleting the words "Routing Number" from the document),
+    and would make this layer's span disagree with the llm layer's bare value
+    so voting.py counted one entity as two.
+
+    Patterns with no such group report the whole match, which is already the
+    value.
+    """
+    if "value" not in m.re.groupindex:
+        return m.span()
+    start, end = m.span("value")
+    # -1 when the group is in the pattern but this alternative did not use it —
+    # patterns are an alternation of several forms, only some label-prefixed.
+    return (start, end) if start != -1 else m.span()
+
+
+def _labelled(text: str, start: int, pattern: re.Pattern) -> bool:
+    return bool(pattern.search(text[max(0, start - _LABEL_WINDOW):start]))
+
+
+def _custom_result(recognizer, entity_type: str, start: int, end: int, score: float) -> RecognizerResult:
+    return RecognizerResult(
+        entity_type=entity_type, start=start, end=end, score=score,
+        recognition_metadata={
+            RecognizerResult.RECOGNIZER_NAME_KEY: recognizer.name,
+            RecognizerResult.RECOGNIZER_IDENTIFIER_KEY: recognizer.id,
+        },
+    )
+
+
+class GenericPatternRecognizer(EntityRecognizer):
+    """One recognizer per taxonomy entry with a `pattern` — built directly
+    from app.core.entity_taxonomy so the taxonomy and Presidio's actual
+    behaviour can't drift apart.
+
+    label_required entries (bank account, CVV, OTP/PIN, policy number, ...)
+    need this custom analyze() rather than a stock
+    `PatternRecognizer(context=[...])`: Presidio's own context mechanism only
+    ever BOOSTS a score, it does not make the label mandatory — and \\d{9,18}
+    or \\d{3,4} without a mandatory label match almost any number of the
+    right length.
+    """
+
+    def __init__(self, entry):
+        self.entry = entry
+        self._regex, self._validator = REGEX_BANK[entry.slug]
+        self._label_pattern = (
+            re.compile("|".join(entry.pattern.context_words), re.I)
+            if entry.pattern.label_required else None
+        )
+        super().__init__(supported_entities=[entry.slug], name=f"pattern:{entry.slug}")
+
+    def load(self) -> None:
+        pass
+
+    def analyze(self, text, entities, nlp_artifacts=None):
+        if self.entry.slug not in (entities or [self.entry.slug]):
+            return []
+        out = []
+        try:
+            for m in self._regex.finditer(text, timeout=_PATTERN_TIMEOUT_S):
+                start, end = _span(m)
+                if self._label_pattern and not _labelled(text, start, self._label_pattern):
+                    continue
+                # Validate the reported value, not the label that introduced it.
+                if self._validator and not self._validator(text[start:end]):
+                    continue
+                out.append(_custom_result(self, self.entry.slug, start, end,
+                                          self.entry.pattern.score))
+        except TimeoutError:
+            # Name the entity: the fix is to bound that one pattern in the CSV,
+            # and without the slug there is nothing to act on.
+            pipeline_log.warning(
+                "regex for '%s' exceeded %.1fs on a %d-char chunk and was abandoned; "
+                "%d match(es) kept. Tighten that pattern in the taxonomy CSV.",
+                self.entry.slug, _PATTERN_TIMEOUT_S, len(text), len(out))
+        return out
+
+
+class AadhaarRecognizer(EntityRecognizer):
+    r"""12 digits, grouped or not, AND (a valid Verhoeff check digit OR an
+    explicit label nearby) — an OR between a checksum and a label, which is
+    why this can't be expressed as a plain GenericPatternRecognizer (that
+    model is a strict AND of format + optional validator + optional label).
+    Synthetic/test Aadhaars are common in onboarding documents and QA
+    fixtures and fail the checksum, so checksum-only is too strict; a bare
+    12-digit run is too common to accept unconditionally, so format-only is
+    too loose.
+    """
+
+    def __init__(self):
+        # The FORMAT half comes from the taxonomy CSV like every other entity,
+        # so the shape stays editable where all the other shapes are edited.
+        # Only the DECISION is special-cased here. This matters more than it
+        # looks: the CSV pattern excludes a 12-digit run that follows an "A/c
+        # No", "RRN", "UTR", "MID" or "Policy" label, and those exclusions are
+        # exactly the observed false positives. A recognizer with its own
+        # private copy of the shape silently ignored every one of them.
+        self._regex, _ = REGEX_BANK[AADHAAR_SLUG]
+        super().__init__(supported_entities=[AADHAAR_SLUG], name="pattern:aadhaar_number")
+
+    def load(self) -> None:
+        pass
+
+    def analyze(self, text, entities, nlp_artifacts=None):
+        if AADHAAR_SLUG not in (entities or [AADHAAR_SLUG]):
+            return []
+        out = []
+        try:
+            for m in self._regex.finditer(text, timeout=_PATTERN_TIMEOUT_S):
+                digits = re.sub(r"\D", "", m.group(0))
+                if len(digits) != 12 or digits[0] in "01":   # UIDAI reserves 0/1
+                    continue
+                if verhoeff_ok(digits):
+                    out.append(_custom_result(self, AADHAAR_SLUG, m.start(), m.end(), 0.95))
+                elif _labelled(text, m.start(), _AADHAAR_LABEL):
+                    out.append(_custom_result(self, AADHAAR_SLUG, m.start(), m.end(), 0.7))
+        except TimeoutError:
+            pipeline_log.warning("aadhaar regex exceeded %.1fs on a %d-char chunk; %d kept",
+                                 _PATTERN_TIMEOUT_S, len(text), len(out))
+        return out
+
+
+def _build_recognizers() -> list[EntityRecognizer]:
+    # AadhaarRecognizer replaces, never accompanies, the generic recognizer for
+    # that slug — registering both would report every Aadhaar twice, once with
+    # the checksum-or-label rule applied and once without it.
+    recognizers: list[EntityRecognizer] = [AadhaarRecognizer()]
+    for entry in TAXONOMY:
+        if entry.slug == AADHAAR_SLUG or entry.pattern is None:
+            continue
+        recognizers.append(GenericPatternRecognizer(entry))
+    return recognizers
+
+
+def _register_custom_recognizers(analyzer) -> None:
+    for recognizer in _build_recognizers():
+        analyzer.registry.add_recognizer(recognizer)
+
+
+def load() -> None:
+    """Load the spaCy-backed analyzer engine. Called once at startup, iff the
+    regex layer or the NER layer is enabled. Safe to call more than once."""
+    global _analyzer, _loaded
+    if _loaded:
+        return
+    import spacy
+    spacy.require_cpu()
+    from presidio_analyzer import AnalyzerEngine
+    from presidio_analyzer.nlp_engine import NlpEngineProvider
+
+    pipeline_log.info("loading Presidio analyzer (spacy model %s)", settings.presidio.spacy_model)
+    try:
+        provider = NlpEngineProvider(nlp_configuration={
+            "nlp_engine_name": "spacy",
+            "models": [{"lang_code": "en", "model_name": settings.presidio.spacy_model}],
+        })
+        _analyzer = AnalyzerEngine(nlp_engine=provider.create_engine(), supported_languages=["en"])
+        _register_custom_recognizers(_analyzer)
+        pipeline_log.info("Presidio: %d taxonomy-driven pattern recognizer(s) registered",
+                          sum(1 for e in TAXONOMY if e.pattern is not None) + 1)
+    except Exception as exc:
+        pipeline_log.error("failed to load Presidio analyzer: %s", exc)
+        _analyzer = None
+    _loaded = True
+
+
+def is_ready() -> bool:
+    return _loaded and _analyzer is not None
+
+
+def predict(text: str) -> tuple[list[EntityHit], list[EntityHit]]:
+    """Run Presidio once and split the results into (regex_hits, ner_hits) by
+    recognizer type. Never raises -- returns ([], []) on failure.
+
+    Each hit's `model` carries "presidio:<recognizer_name>" rather than a bare
+    "presidio" — recognizer_name is e.g. "pattern:pan", "pattern:cvv",
+    "UsSsnRecognizer", or "SpacyRecognizer", so downstream (regex_layer.fold /
+    ner_layer.merge -> the pipeline trace) can show exactly which recognizer,
+    ours or Presidio's own, produced a given entity — see app/core/trace.py's
+    `_fmt`.
+    """
+    if _analyzer is None or not text.strip():
+        return [], []
+    started = log_slm_request("presidio", text)
+    try:
+        results = _analyzer.analyze(
+            text=text, entities=prompts.PRESIDIO_ENTITIES, language="en",
+            score_threshold=settings.presidio.score_threshold,
+        )
+    except Exception as exc:
+        pipeline_log.warning("Presidio analyze failed: %s", exc)
+        log_slm_response("presidio", [], started)
+        return [], []
+
+    regex_hits, ner_hits = [], []
+    for r in results:
+        recognizer = (r.recognition_metadata or {}).get("recognizer_name", "?")
+        hit = EntityHit(value=text[r.start:r.end], type=normalize_type(r.entity_type),
+                        score=float(r.score), model=f"presidio:{recognizer}", start=r.start, end=r.end)
+        (ner_hits if recognizer == _NER_RECOGNIZER else regex_hits).append(hit)
+    log_slm_response("presidio", regex_hits + ner_hits, started)
+    return regex_hits, ner_hits

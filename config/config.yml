@@ -1,0 +1,222 @@
+# Jarvis Guard Server — pipeline configuration.
+# Non-secret settings only. Anything sensitive (api_key, secret_key, secret
+# password, aws credentials) lives in .env — see .env.example.
+
+server:
+  host: "${JG_HOST:-0.0.0.0}"
+  port: ${JG_PORT:-8600}
+
+# ── Inbound app auth (app_key/app_secret) ────────────────────────────────────
+# Every /api/v1/* call (except /apps/register itself) requires X-App-Key +
+# X-App-Secret from a registered app. Credentials + usage are stored in
+# db_path (relative to the project root) — never in config.yml or .env.
+apps:
+  db_path: "db/app.json"
+  default_expiry_days: 365   # used when a /apps/register call omits expiry_days
+
+# ── Chunking (server-side; callers send raw text, we split it) ──────────────
+chunking:
+  chunk_chars: ${JG_CHUNK_CHARS:-4000}
+  batch_size: ${JG_BATCH_SIZE:-20}
+
+# ── Detection: three independent layers, run in parallel per chunk ──────────
+# (app/pipeline/graph.py). Switch any layer off independently — e.g.
+# llm_layer: false + precision_control: false runs entirely offline
+# (Presidio regex/NER only, no network call at all).
+#
+#   regex_layer         deterministic patterns + validators. Presidio's
+#                        built-ins (email, IP, credit card w/ Luhn, US SSN,
+#                        IBAN) plus our own custom recognizers — PAN/Aadhaar/
+#                        GSTIN, bank account, CVV. See app/models/presidio_
+#                        adapter.py for why each of ours needed to be custom
+#                        rather than a plain PatternRecognizer.
+#   ner_layer            Presidio's spaCy NER + the GLiNER/token-classification
+#                        ensemble below, clustered into one vote per entity.
+#   llm_layer            one independent LLM read of the chunk.
+#   precision_control    a SECOND LLM call, but only for candidates the LLM
+#                        layer did NOT already confirm (regex-only/ner-only/
+#                        regex+ner) — given shape-cluster evidence, not just
+#                        the bare candidate. See app/pipeline/voting.py and
+#                        app/pipeline/clustering.py.
+detection:
+  # local (default) | llm | regex — see app/core/config.py MODES
+  mode: "${JG_MODE:-local}"
+  # llm_batch_size — how many entity DEFINITIONS go in one llm_layer call.
+  # The whole taxonomy in one prompt is ~39,000 characters, and on a small
+  # model that request stops coming back: a 41KB body to the same endpoint
+  # answers in 3.4s with a 4-token budget, but the real detection call — same
+  # size, 4096-token budget — ran past five minutes with no response, the
+  # budget going on reasoning over a category list the model cannot hold.
+  # 10 definitions is ~12,000 characters. Measured on openbmb/MiniCPM5-2B,
+  # same 120-char input, one call per batch:
+  #   whole taxonomy  -> 1 call, no response inside 5 minutes
+  #   10 per batch    -> 6 calls, 12-72s each, responses 1.4-7KB not 13-16KB
+  # Each batch is told it is one pass of several and to SKIP anything outside
+  # its own categories, which is what stops it spending the budget deciding
+  # what to call entities another batch owns. Set 0 to send one call with
+  # everything in it.
+  llm_batch_size: 10
+  # Batches for one chunk run concurrently. These sit UNDER the per-request
+  # limit in app/api/offload.py, so the two multiply; the far side is one
+  # model server whose throughput is the real constraint.
+  #
+  # The number that matters is the WORST CASE this endpoint can take:
+  #     ceil(batches / llm_batch_parallel) x llm_provider.timeout_s
+  # and it has to stay under the caller's budget (jarvis_server's
+  # JARVIS_GUARD_SERVER_TIMEOUT, 200s). With 6 batches: at 3 parallel that is
+  # 2 waves x 180s = 360s and the caller gives up first, seeing nothing —
+  # which is what made the dashboard's round-trip page time out. At 6 it is
+  # one wave, 180s, and a batch that hangs costs one timeout rather than
+  # delaying a second wave behind it.
+  #
+  # Raise this whenever the taxonomy grows past llm_batch_size x this value.
+  llm_batch_parallel: 6
+  # The four layer switches are governed by `mode` above. Override an
+  # individual layer only to do something a mode does not express — e.g.
+  # local detection WITH precision control against a local model:
+  #   JG_REGEX_LAYER=true JG_NER_LAYER=true JG_LLM_LAYER=false
+  # Env wins over this file; this file wins over the mode preset.
+  # regex_layer: true
+  # ner_layer: true
+  # llm_layer: false
+  # precision_control: false
+
+# ── NER layer: GLiNER / token-classification ensemble ────────────────────────
+ner_ensemble:
+  # Each entry is one adapter in the ensemble. `enabled: false` skips loading
+  # it entirely (no memory/startup cost). Swap `hf_repo` for a better model at
+  # any time — the adapter `type` just tells the loader which wrapper to use.
+  models:
+    - id: model_1
+      name: gliner-pii
+      type: gliner
+      enabled: false
+      hf_repo: urchade/gliner_multi_pii-v1
+      threshold: 0.30          # GLiNER's own entity/no-entity cutoff
+      # label list lives in app/core/prompts.py (GLINER_PII_LABELS), not here
+    - id: model_2
+      name: piiranha
+      type: token_classification
+      enabled: false
+      hf_repo: iiiorg/piiranha-v1-detect-personal-information
+      aggregation_strategy: simple
+    - id: model_3
+      name: deberta-pii
+      type: token_classification
+      enabled: false
+      hf_repo: Isotonic/deberta-v3-base_finetuned_ai4privacy_v2
+      aggregation_strategy: simple
+
+# ── Regex/NER layer: Presidio (also the spaCy NER engine backing ner_layer) ──
+presidio:
+  spacy_model: "${JG_SPACY_MODEL:-en_core_web_lg}"
+  score_threshold: 0.35
+
+# ── Confidence rules: which layer-combinations reach "high" vs "medium" ─────
+# See app/pipeline/voting.py for the full reasoning. Each bucket is a list of
+# layer-combinations (each combination itself a list of "regex"/"ner"/"llm").
+# There is deliberately no "low" list here — low is reached only by
+# precision_control downgrading a "medium" candidate, never assigned up front.
+# A malformed or missing section falls back to these exact defaults.
+confidence_rules:
+  high:
+    - [regex, ner, llm]      # all three agree
+    - [llm, regex]           # independent LLM read + one pattern layer
+    - [llm, ner]             # independent LLM read + one pattern layer
+  medium:
+    - [regex, ner]           # both pattern layers, no independent LLM read —
+                              # they can fail in correlated ways (see voting.py)
+    - [regex]                # single layer
+    - [ner]                  # single layer
+    - [llm]                  # single layer
+
+# ── LLM provider — used by BOTH the llm detection layer and precision control ─
+llm_provider:
+  provider: "${JG_LLM_PROVIDER:-litellm}"            # litellm | ollama | bedrock
+  model: "${JG_LLM_MODEL:-}"
+  #"google/gemma-4-E4B-it-qat-w4a16-ct"
+  #"gpt-oss-20b"
+  #"google/gemma-4-E4B-it-qat-w4a16-ct"
+  url: "${JG_LLM_URL:-}"
+  #"https://your-llm-gateway.example.com"
+  #"http://localhost:4000/v1"
+  # litellm/ollama base url; ignored for bedrock
+  region: "${JG_AWS_REGION:-us-east-1}"          # bedrock only
+  granted_by_role: ${JG_BEDROCK_USE_IAM_ROLE:-false}        # bedrock only: true = use the host's IAM role, no keys needed
+  timeout_s: ${JG_LLM_TIMEOUT_S:-180}
+  # gpt-oss / o-series are REASONING models: they spend completion tokens
+  # thinking before emitting content. At the gateway default gpt-oss-20b burned
+  # all 4096 tokens reasoning and returned EMPTY content (finish_reason=length),
+  # so every LLM detection stage reported zero entities on a document full of
+  # them. Raising max_tokens does not fix it — reasoning expands to fill the
+  # budget (16384 still finished on 'length'). reasoning_effort: low is what
+  # makes gpt-oss finish and emit the answer.
+  max_tokens: ${JG_LLM_MAX_TOKENS:-4096}
+  # MUST be "" for a NON-reasoning model such as the gemma above. Measured on
+  # google/gemma-4-E4B-it-qat-w4a16-ct against the same prompt:
+  #   reasoning_effort: low -> 11.5s, replies "thought\nThinking Process:..."
+  #                            (a reasoning-style preamble, NOT parseable JSON —
+  #                            it leaked verbatim into /guardian/scan's `reason`
+  #                            and every detection stage then saw zero entities)
+  #   reasoning_effort: ""  ->  5.5s, clean JSON array, all entities found
+  # So on a non-reasoning model it both doubles latency and breaks parsing.
+  # Set it back to "low" only if you switch `model` back to gpt-oss/o-series.
+  reasoning_effort: ""
+
+# ── Anonymisation ────────────────────────────────────────────────────────────
+contextual_anonymisation: ${JG_CONTEXTUAL_ANONYMISATION:-true}
+pool_ttl_seconds: ${JG_POOL_TTL_SECONDS:-86400}
+
+# ── Guardian: credential/secret gate (/api/v1/guardian/{scan,extract,mask}) ──
+# The LangGraph agents moved here from jarvis_server so that service makes no
+# LLM calls of its own. These endpoints classify CREDENTIAL material (API keys,
+# tokens, passwords) — a separate detection pipeline from the PII/PCI entity
+# layers above; every entity-scan/PII-scan API (entities/scan, sensitivity/
+# scan, scan-mask, mask, anonymise, deanonymise) shares the layered pipeline,
+# and Guardian's credential gate never touches it.
+guardian:
+  enabled: true
+  # ner_scan: run the PII entity pipeline as a second signal inside the
+  # detection graph. In jarvis_server this node was a TinyLM placeholder; here
+  # the real layered pipeline backs it.
+  #
+  # Default false because jarvis_server's /api/v1/guardian/inspect now runs the
+  # credential chain and the PII chain concurrently — so the entity pass would
+  # run twice over the same text, once here and once as the PII chain itself.
+  # That doubled the guardian scan's latency (two sequential LLM calls) and,
+  # with both chains contending for the same LLM, pushed it past
+  # JARVIS_GUARD_SERVER_TIMEOUT and produced a timed-out credential verdict.
+  # Set true only if you call /guardian/scan on its own, without /inspect.
+  ner_scan: false
+  # Optional: give guardian its own provider. Omit to share llm_provider above.
+  # llm_provider:
+  #   provider: litellm
+  #   model: "gpt-oss-20b"
+  #   url: "https://your-llm-gateway.example.com"
+  #   timeout_s: 60
+  #   max_tokens: 4096
+  #   reasoning_effort: low
+
+# ── LLM / SLM trace log ──────────────────────────────────────────────────────
+# Writes every LLM (litellm/ollama/bedrock) and SLM (GLiNER, token-classification,
+# Presidio) call to logs/jarvis_guard_server_llm.log — separate from stdout so
+# raw bodies never reach journald / docker logs / a log shipper.
+#
+# ⚠ llm_log_raw writes FULL prompts and responses. In this service that is the
+# very PII, PCI and credential material the pipeline exists to detect: an Aadhaar
+# or card number that passed a scan appears verbatim on disk. The file is created
+# 0600 (owner-only). Set llm_log_raw: false to keep timings, token counts and
+# verdicts while dropping content — do that anywhere but local debugging.
+logging:
+  llm_log: ${JG_LLM_LOG:-true}
+  llm_log_raw: ${JG_LLM_LOG_RAW:-false}
+  llm_log_max_chars: 20000
+  # Per-request pipeline trace: logs/jarvis_guard_server_pipeline.log
+  # One block per request showing every layer's input/output entity counts,
+  # timings, and — importantly — WHY a layer did not run (disabled in config,
+  # no model loaded, or it errored). A scan that finds nothing has several
+  # possible causes and they are otherwise indistinguishable.
+  # pipeline_trace_values also writes the entity values, which are the PII
+  # being detected; same exposure as llm_log_raw. File is 0600, never stdout.
+  pipeline_trace: ${JG_PIPELINE_TRACE:-true}
+  pipeline_trace_values: ${JG_PIPELINE_TRACE_VALUES:-false}
