@@ -1,0 +1,95 @@
+"""Jarvis Guard Server — FastAPI application factory.
+
+Owns all PII/PCI/sensitivity detection, precision-scoring, masking, and
+(de)anonymisation. jarvis_server calls this service rather than doing any of
+that itself.
+"""
+from __future__ import annotations
+
+import time
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from app.api.v1.router import api_router
+from app.core import trace
+from app.core.config import settings
+from app.core.logging import setup_logging
+from app.models import presidio_adapter, registry
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    setup_logging()
+    registry.startup()   # loads the NER ensemble iff detection.ner_layer is true
+    if settings.regex_layer_enabled or settings.ner_layer_enabled:
+        presidio_adapter.load()   # serves BOTH the regex and NER layers
+    yield
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title="Jarvis Guard Server",
+        description="PII / PCI / sensitivity detection, masking, and anonymisation",
+        version="0.1.0",
+        lifespan=lifespan,
+    )
+    app.include_router(api_router)
+
+    @app.middleware("http")
+    async def _pipeline_trace(request, call_next):
+        """Open a trace block per API request so every stage line underneath
+        carries the same id, and the block closes with the outcome — including
+        when the handler raises, which would otherwise leave a dangling start.
+        """
+        if not (trace.enabled() and request.url.path.startswith("/api/v1/")):
+            return await call_next(request)
+        started = time.monotonic()
+        # body_bytes, not text length: the request body is JSON, so it is
+        # larger than the text being scanned. The chunking line below reports
+        # the actual character count.
+        trace.new_request(request.url.path,
+                          body_bytes=int(request.headers.get("content-length") or 0),
+                          app=request.headers.get("X-App-Key", "-")[:14])
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            trace.line("  UNHANDLED %s: %s", type(exc).__name__, str(exc)[:200])
+            trace.end_request(started, status="error")
+            raise
+        trace.end_request(started, status=response.status_code)
+        return response
+
+    @app.get("/health")
+    async def health():
+        return {"status": "ok", "service": "jarvis_guard_server",
+                "regex_layer": settings.regex_layer_enabled,
+                "ner_layer": settings.ner_layer_enabled,
+                "llm_layer": settings.llm_layer_enabled,
+                "precision_control": settings.precision_control_enabled,
+                "ensemble_ready": registry.is_ready(),
+                "presidio_ready": presidio_adapter.is_ready()}
+
+    @app.get("/config")
+    async def config():
+        return {
+            "detection": {
+                "regex_layer": settings.regex_layer_enabled,
+                "ner_layer": settings.ner_layer_enabled,
+                "llm_layer": settings.llm_layer_enabled,
+                "precision_control": settings.precision_control_enabled,
+            },
+            "guardian_enabled": settings.guardian_enabled,
+            "guardian_ner_scan": settings.guardian_ner_scan,
+            "contextual_anonymisation": settings.contextual_anonymisation,
+            "llm_provider": settings.llm_provider.provider,
+            "ensemble_models": [
+                {"id": m.id, "name": m.name, "type": m.type, "enabled": m.enabled}
+                for m in settings.ensemble_models
+            ],
+        }
+
+    return app
+
+
+app = create_app()

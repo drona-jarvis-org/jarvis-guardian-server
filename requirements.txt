@@ -1,0 +1,36 @@
+fastapi==0.115.0
+uvicorn[standard]==0.30.6
+pydantic==2.9.2
+pydantic-settings==2.5.2
+PyYAML==6.0.2
+langchain-core==0.3.15
+langgraph==0.2.39
+langchain-openai==0.2.3
+langchain-aws==0.2.3
+langchain-ollama==0.2.0
+boto3==1.35.36
+gliner==0.2.13
+transformers==4.45.2
+torch==2.4.1
+# presidio_detection_mode — CPU-only (see app/models/presidio_adapter.py).
+# Left as compatible-release specs rather than exact pins since presidio's
+# patch releases move faster than this file's other exact pins; re-pin once
+# you've confirmed a version in your environment. The spaCy model itself
+# (~587MB) is NOT listed here — it's installed separately by
+# scripts/setup_presidio.sh so a plain `pip install -r requirements.txt`
+# doesn't always pull it down.
+presidio-analyzer>=2.2,<3
+spacy>=3.7,<3.8
+# The taxonomy's patterns are compiled with `regex`, not the stdlib `re`
+# (app/pipeline/regex_bank.py, app/core/entity_taxonomy.py). Two features are
+# load-bearing: variable-width lookbehind, which 9 patterns use to exclude a
+# labelled value ("A/c No 5540 8823 1907" is an account number, not an
+# Aadhaar) and which `re` refuses to compile at all; and finditer(timeout=),
+# which bounds how long one pattern may scan one chunk. It arrives anyway as a
+# transitive dependency of transformers, but this file is what guarantees it —
+# an unpinned transitive dependency is not a dependency you have.
+regex>=2023.0.0
+python-dotenv==1.0.1
+httpx==0.27.2
+pytest==8.3.3
+pytest-asyncio==0.24.0
