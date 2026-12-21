@@ -28,10 +28,13 @@ def client():
     init_db()
     cmd_seed(argparse.Namespace())
     from app.main import app
-    from app.api.deps import require_app_auth
+    from app.api.deps import require_app_auth, require_app_or_admin
     # App auth is covered by its own test; stubbed here so these tests are
-    # about the entity routes and not about minting a key for each one.
+    # about the entity routes and not about minting a key for each one. The
+    # entity routes accept either an app pair or the admin token, so both
+    # dependencies need the stub.
     app.dependency_overrides[require_app_auth] = lambda: {"app_name": "test"}
+    app.dependency_overrides[require_app_or_admin] = lambda: {"app_name": "test"}
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
@@ -84,18 +87,25 @@ def test_edit_requires_the_admin_token(client):
 
 
 def test_edit_records_a_revision_and_takes_effect(client):
+    """Reads the current value and moves it somewhere else, rather than
+    assuming a starting point. Asserting a fixed value makes the test depend
+    on database state left by an earlier run: a patch that sets a field to
+    what it already holds is correctly a no-op, writes no revision, and then
+    the assertion reads a stale row and fails for the wrong reason."""
     before = client.get("/api/v1/entities/email").json()
-    r = client.patch("/api/v1/entities/email", json={"risk": "critical"}, headers=_admin())
-    assert r.status_code == 200 and r.json()["risk"] == "critical"
+    target = "low" if before["risk"] != "low" else "high"
 
-    revs = client.get("/api/v1/entities/email/revisions").json()
-    top = revs[0]
+    r = client.patch("/api/v1/entities/email", json={"risk": target}, headers=_admin())
+    assert r.status_code == 200 and r.json()["risk"] == target
+
+    top = client.get("/api/v1/entities/email/revisions").json()[0]
     assert top["field"] == "risk"
     assert top["old_value"] == before["risk"]
-    assert top["new_value"] == "critical"
+    assert top["new_value"] == target
 
-    # put it back so the module's other tests see the shipped value
+    # put it back, and prove the restore itself landed
     client.patch("/api/v1/entities/email", json={"risk": before["risk"]}, headers=_admin())
+    assert client.get("/api/v1/entities/email").json()["risk"] == before["risk"]
 
 
 def test_an_uncompilable_pattern_is_rejected_before_it_is_stored(client):

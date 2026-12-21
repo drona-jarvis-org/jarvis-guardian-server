@@ -142,7 +142,23 @@ _VALIDATORS = {
 _MASK_CHARS = re.compile(r"[*Xx\u2022]")
 
 
+# Separators a written identifier carries between its groups. An Aadhaar is
+# printed 4-4-4, an IBAN in groups of four, a routing number is sometimes
+# hyphenated -- the pattern deliberately captures the value as written, so
+# every checksum has to see through the separators rather than each validator
+# being handed a different convention.
+_SEPARATORS = re.compile(r"[ \-\u00a0\u2007\u202f]")
+
+
 def _resolve_validator(name: str | None, regex: str):
+    """Wrap a named checksum so it receives the value the way it needs it.
+
+    Every validator here is normalised for separators. Only `luhn` used to be,
+    which meant an Aadhaar written in the 4-4-4 form that appears on the card
+    itself matched the pattern and was then REJECTED by Verhoeff, because
+    "3456 7890 9014".isdigit() is false. The regex layer dropped it, and a
+    dropped candidate is indistinguishable downstream from a clean document.
+    """
     if name is None:
         return None
     fn = _VALIDATORS[name]
@@ -159,10 +175,17 @@ def _resolve_validator(name: str | None, regex: str):
         def _card_validator(match_text: str) -> bool:
             if _MASK_CHARS.search(match_text):
                 return True
-            digits = re.sub(r"[ -]", "", match_text)
+            digits = _SEPARATORS.sub("", match_text)
             return 13 <= len(digits) <= 19 and fn(digits)
         return _card_validator
-    return fn
+
+    # mod97 parses the IBAN itself (letters included) and strips separators
+    # internally, so handing it a stripped value changes nothing; the others
+    # are digit checksums that must not see a space.
+    def _normalised(match_text: str) -> bool:
+        return fn(_SEPARATORS.sub("", match_text))
+
+    return _normalised
 
 
 # canonical type -> (pattern, optional checksum fn taking the matched text) —

@@ -22,6 +22,9 @@ services:
       JG_DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-guardian}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-guardian}
       JG_REDIS_URL: redis://redis:6379/0
       JG_MODE: ${JG_MODE:-local}
+      # The portal calls this API from the browser, so its origin must be
+      # allowed explicitly. Closed otherwise -- see app/main.py.
+      JG_CORS_ORIGINS: ${PORTAL_ORIGIN:-http://localhost:8601}
     ports: ["${JG_PORT:-8600}:8600"]
     volumes:
       # Model weights, downloaded once and kept across image upgrades.

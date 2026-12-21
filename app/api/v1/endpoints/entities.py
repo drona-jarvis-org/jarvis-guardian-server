@@ -242,10 +242,17 @@ async def test_pattern(body: PatternTestRequest) -> PatternTestResponse:
 
     validator = None
     if body.validator:
-        from app.pipeline.regex_bank import _VALIDATORS
-        validator = _VALIDATORS.get(body.validator)
-        if validator is None:
+        from app.pipeline.regex_bank import _VALIDATORS, _resolve_validator
+        if body.validator not in _VALIDATORS:
             raise HTTPException(400, f"unknown validator '{body.validator}'")
+        # The RESOLVED validator, not the raw function. The resolved one
+        # normalises separators and handles masked cards, which is what the
+        # regex layer actually runs. Calling the raw function here made the
+        # portal's tester disagree with the pipeline: it reported "checksum
+        # failed" for an Aadhaar written 4-4-4, which the pipeline accepts.
+        # A tester that lies is worse than no tester, because an operator
+        # tunes a pattern against it.
+        validator = _resolve_validator(body.validator, body.regex_patterns)
 
     out = []
     for m in pattern.finditer(body.text):
