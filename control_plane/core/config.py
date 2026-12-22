@@ -26,7 +26,7 @@ class Settings(BaseSettings):
 
     # ── App ──────────────────────────────────────────────────────────────────
     app_name: str = "Jarvis Guardian"
-    app_version: str = "2.1.0"
+    app_version: str = "2.1.1"
 
     # Public origin of this server, as a browser reaches it. Used to build the
     # install one-liner and the device-login URL shown to users. Empty means
@@ -127,6 +127,13 @@ class Settings(BaseSettings):
     # Anything speaking the OpenAI chat-completions dialect. Point it at your
     # own LiteLLM/vLLM/Ollama to keep the traffic inside your network.
     gateway_openai_upstream: str = "https://api.openai.com"
+    # Scan the outgoing request itself, rather than only substituting values
+    # an agent has already pooled. Without this the gateway protects nothing
+    # on a machine with no agent installed -- the pool is empty, so there is
+    # nothing to substitute -- which is the opposite of what "point your base
+    # URL here and you are covered" promises. It costs one engine call per
+    # request; set false where that latency matters more than the coverage.
+    gateway_scan_requests: bool = True
     gateway_connect_timeout: float = 10.0
     gateway_read_timeout: float = 300.0    # streaming replies run long
 

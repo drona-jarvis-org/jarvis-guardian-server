@@ -61,7 +61,11 @@ class _Replacer:
     def safe_split(self, buf: str) -> tuple[str, str]:
         """Split `buf` into (emit_now, hold). `hold` is the longest suffix of
         buf that is a proper prefix of some pseudonym — it might be the start
-        of a value whose remainder hasn't streamed yet, so we keep it back."""
+        of a value whose remainder hasn't streamed yet, so we keep it back.
+
+        Callers want `replace_and_split`, not this. Splitting raw text cuts
+        through pseudonyms that are already complete; see that method.
+        """
         if not self._subs:
             return buf, ""
         limit = min(len(buf), self._longest - 1)
@@ -72,6 +76,25 @@ class _Replacer:
                 hold = k
                 break
         return buf[:len(buf) - hold], buf[len(buf) - hold:]
+
+    def replace_and_split(self, buf: str) -> tuple[str, str]:
+        """Restore every COMPLETE pseudonym in `buf`, then hold back only a
+        genuinely partial one at the end. Returns (emit_now, hold).
+
+        The order matters, and getting it wrong silently destroys the value.
+        A pseudonym is `<type>random<type>`, so its closing tag is also a
+        prefix of itself: splitting first, on a buffer that ends with a
+        complete pseudonym, holds that closing tag back and emits
+        `<type>random` on its own. The two halves are then never adjacent
+        again, the replace never matches, and the reader sees raw pseudonym
+        text instead of their own data.
+
+        It survived testing because a buffer only lands exactly on that
+        boundary when a chunk ends there — rare with large deltas, routine
+        with the one- and two-character deltas real providers stream.
+        """
+        text = self.replace(buf)
+        return self.safe_split(text)
 
 
 class SSEDeanonymizer:
@@ -100,8 +123,8 @@ class SSEDeanonymizer:
         return f"event: content_block_delta\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
     def _drain(self) -> str:
-        emit, self._pending = self._r.safe_split(self._pending)
-        return self._text_delta_event(self._r.replace(emit)) if emit else ""
+        emit, self._pending = self._r.replace_and_split(self._pending)
+        return self._text_delta_event(emit) if emit else ""
 
     def _flush_pending(self) -> str:
         if not self._pending:
@@ -265,10 +288,11 @@ class OpenAISSEDeanonymizer:
             touched = True
             self._template[index] = obj
             self._pending[index] = self._pending.get(index, "") + delta["content"]
-            emit, self._pending[index] = self._r.safe_split(self._pending[index])
+            emit, self._pending[index] = self._r.replace_and_split(
+                self._pending[index])
             # An empty-content chunk is valid and keeps the event count and
             # ordering intact while a possible pseudonym is held back.
-            emitted.append(self._chunk(obj, index, self._r.replace(emit)))
+            emitted.append(self._chunk(obj, index, emit))
         return "".join(emitted) if touched else evt
 
     def feed(self, chunk: bytes) -> bytes:

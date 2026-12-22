@@ -4,7 +4,10 @@ without hitting the LLM (backend patched to a stub).
 """
 from __future__ import annotations
 
+import contextlib
 import os
+
+import pytest
 
 os.environ.setdefault("JARVIS_SERVER_DIR", "/tmp/js_test")
 os.environ.setdefault("JARVIS_LOG_DIR", "/tmp/js_test/logs")
@@ -806,3 +809,85 @@ def test_executemany_inserts_every_row(db):
             return row[0]
 
     assert asyncio.run(go()) == 5
+
+
+# ── de-anonymisation across small deltas ────────────────────────────────────
+
+_REV_SPLIT = {
+    "<aadhaar_number>dov2vxap<aadhaar_number>": "2234 5678 9012",
+    "<payment_card>k0imw4dr<payment_card>": "5500 0000 0000 0004",
+    "<email>cnjqnh0j<email>": "m.nair@contoso.example",
+}
+_REPLY_SPLIT = ("I checked. Refund Meera Nair, Aadhaar "
+                "<aadhaar_number>dov2vxap<aadhaar_number>, card "
+                "<payment_card>k0imw4dr<payment_card>, "
+                "<email>cnjqnh0j<email> please looks valid.")
+
+
+def _drive_openai(reply: str, size: int) -> str:
+    import json as _json
+
+    from control_plane.services.gateway.deanonymize import OpenAISSEDeanonymizer
+
+    d = OpenAISSEDeanonymizer(_REV_SPLIT)
+    out = []
+    for i in range(0, len(reply), size):
+        ev = {"choices": [{"index": 0, "delta": {"content": reply[i:i + size]}}]}
+        out.append(d.feed(f"data: {_json.dumps(ev)}\n\n".encode()))
+    out.append(d.feed(b"data: [DONE]\n\n"))
+    out.append(d.flush())
+
+    text = ""
+    for blob in b"".join(out).decode().split("\n\n"):
+        if blob.startswith("data: ") and "[DONE]" not in blob:
+            with contextlib.suppress(Exception):   # non-delta event
+                text += _json.loads(blob[6:])["choices"][0]["delta"].get("content", "")
+    return text
+
+
+@pytest.mark.parametrize("size", [1, 2, 3, 5, 7, 11, 40, 50, 500])
+def test_deanonymisation_survives_any_delta_size(size):
+    """A pseudonym is `<type>random<type>`, so its closing tag is also a
+    prefix of itself.
+
+    Splitting the hold-back buffer BEFORE restoring meant a buffer ending on a
+    complete pseudonym kept the closing tag back and emitted `<type>random`
+    alone. The halves never met again, the replace never matched, and the
+    user read raw pseudonym text instead of their own data.
+
+    It passed at 7+ character deltas and failed at 1-3 — which is the size
+    real providers actually stream, so the test has to sweep the sizes rather
+    than pick a comfortable one.
+    """
+    text = _drive_openai(_REPLY_SPLIT, size)
+    for pseudonym, original in _REV_SPLIT.items():
+        assert pseudonym not in text, f"{pseudonym} survived at delta size {size}"
+        assert original in text, f"{original} missing at delta size {size}"
+
+
+@pytest.mark.parametrize("size", [1, 3, 7])
+def test_anthropic_deanonymisation_survives_small_deltas(size):
+    """The Anthropic reader had the same ordering bug, and Claude is the
+    provider most of this project's traffic goes to."""
+    import json as _json
+
+    from control_plane.services.gateway.deanonymize import SSEDeanonymizer
+
+    d = SSEDeanonymizer(_REV_SPLIT)
+    out = []
+    for i in range(0, len(_REPLY_SPLIT), size):
+        payload = {"type": "content_block_delta", "index": 0,
+                   "delta": {"type": "text_delta", "text": _REPLY_SPLIT[i:i + size]}}
+        out.append(d.feed(
+            f"event: content_block_delta\ndata: {_json.dumps(payload)}\n\n".encode()))
+    out.append(d.flush())
+
+    text = ""
+    for blob in b"".join(out).decode().split("\n\n"):
+        if "data: " in blob:
+            with contextlib.suppress(Exception):   # non-delta event
+                text += _json.loads(blob.split("data: ", 1)[1]) \
+                             .get("delta", {}).get("text", "")
+    for pseudonym, original in _REV_SPLIT.items():
+        assert pseudonym not in text, f"{pseudonym} survived at delta size {size}"
+        assert original in text

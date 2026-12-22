@@ -18,7 +18,7 @@ from app.core import trace
 from app.core.config import settings
 from app.core.entity_taxonomy import TAXONOMY
 from app.core.logging import setup_logging
-from app.db.session import db_enabled
+from app.db.session import db_enabled, entity_source
 from app.models import presidio_adapter, registry
 
 log = logging.getLogger(__name__)
@@ -101,10 +101,18 @@ def create_app() -> FastAPI:
                             f"addresses in free text do not")
         if settings.regex_layer_enabled and not presidio_adapter.is_ready():
             degraded.append("pattern analyzer not loaded — NO pattern detection")
+        # A DSN was configured but the definitions came from the CSV anyway.
+        # Detection still works; what silently does not is every runtime edit
+        # made in the portal, so this has to be visible.
+        source = entity_source()
+        if source.startswith("seed csv (") and db_enabled():
+            degraded.append(f"entity definitions: {source} — detection runs on "
+                            f"the shipped CSV, and edits made in the portal are "
+                            f"NOT in use")
         return {"status": "degraded" if degraded else "ok",
                 "service": "jarvis_guard_server",
                 "mode": settings.mode,
-                "entity_source": "postgres" if db_enabled() else "seed csv",
+                "entity_source": source,
                 "entities": len(TAXONOMY),
                 "regex_layer": settings.regex_layer_enabled,
                 "ner_layer": settings.ner_layer_enabled,

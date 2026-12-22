@@ -80,6 +80,24 @@ With `n > 1` each choice index keeps its own hold-back buffer, because the
 choices interleave on one stream and a shared buffer would splice one
 completion's tail onto another's head.
 
+## How the request is protected
+
+The gateway does two things to every outgoing body, both shape-agnostic —
+they walk every string in the JSON, so they work on Anthropic's `messages`,
+OpenAI's, a system prompt, tool definitions and tool results alike:
+
+1. **Registered secret literals** → `[MASKED]`. One-way; there is no
+   un-leaking a key.
+2. **PII** → pool pseudonyms, reversed on the reply.
+
+For step 2 the request is scanned by the engine first, so a caller with
+**nothing installed** is covered — which is the whole point of the gateway.
+Before 2.1.1 it substituted only values an agent had already pooled, so on a
+machine with no agent the pool was empty and the request went upstream
+untouched. Set `JG_CP_GATEWAY_SCAN_REQUESTS=false` to go back to
+pool-only substitution if that engine call costs you more than the coverage
+is worth.
+
 ## What the gateway cannot see
 
 This is the trade for installing nothing, and it is worth being explicit:

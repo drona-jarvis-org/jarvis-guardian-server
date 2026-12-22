@@ -4,6 +4,65 @@ All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.1] — 2026-12-22
+
+Found by running the whole stack from source and walking every API, rather
+than by reading it. The walkthrough is in `docs/VALIDATION.md`.
+
+### Fixed
+
+- **The gateway protected nothing on a machine with no agent installed.** It
+  substituted only values already in the user's PII pool, and the pool is
+  filled by an agent calling `/pii/anonymize`. With nothing installed the
+  pool was empty, so a request carrying an Aadhaar number and an email went
+  upstream exactly as typed — the precise scenario the gateway exists for and
+  the one the release page advertises. The gateway now scans the outgoing
+  request through the engine before substituting. `JG_CP_GATEWAY_SCAN_REQUESTS`
+  (default `true`) turns it off where the extra engine call costs more than
+  the coverage is worth.
+- **De-anonymisation destroyed pseudonyms at realistic stream sizes.** A
+  pseudonym is `<type>random<type>`, so its closing tag is also a prefix of
+  itself. The hold-back buffer was split before the restore, so a buffer
+  ending on a complete pseudonym held the closing tag back and emitted
+  `<type>random` on its own; the two halves were never adjacent again, the
+  replace never matched, and the user read raw pseudonym text instead of
+  their own data. It passed at 7-character deltas and failed at one to
+  three — which is what providers actually stream. Both the Anthropic and
+  OpenAI readers restore before splitting now.
+- **`/health` reported `entity_source: "postgres"` when the database was
+  unreachable** and detection had fallen back to the shipped CSV. It derived
+  the value from whether a DSN was *configured*, which is not evidence
+  anything answered. The practical cost is not cosmetic: every definition
+  edited in the portal was silently not in use, and the one endpoint an
+  operator would check said `status: ok`. It now reports
+  `seed csv (database unreachable)` and lists the fallback under `degraded`.
+- **A failed login returned HTTP 200** with `{"ok": false}`. The session
+  cookie was correctly withheld, so it was never a bypass, but a client
+  checking the status code — the ordinary thing to do — read it as success
+  and carried on unauthenticated. Failed `/auth/login` and `/auth/token` now
+  return 401, and unauthenticated `/auth/me` and `/auth/change-password` do
+  too. Response bodies are unchanged, so the dashboard is unaffected; the
+  throttle branch already returned 429 correctly.
+
+### Added
+
+- `docs/VALIDATION.md` — every step of bringing both tiers up from source,
+  connecting the agent, and exercising all 65 API checks, with the results
+  observed and the places the documentation had been wrong.
+- The missing `python -m app.cli migrate` / `seed` step, and the control
+  plane from source, in `docs/DEPLOYMENT.md`. The Compose entrypoint runs the
+  migrations; running uvicorn directly does not, and the engine does not
+  create its own schema — so the documented from-source path produced a
+  server that silently served definitions from the CSV.
+
+### Tests
+
+- Delta-size sweep for both SSE readers (1, 2, 3, 5, 7, 11, 40, 50, 500).
+  The old code passed at 7 and above, so a single comfortable size was
+  exactly what let this through.
+- `entity_source` truthfulness, including a DSN nothing can answer.
+- Failed login and unauthenticated `/auth/me` assert 401 and no cookie.
+
 ## [2.1.0] — 2026-12-22
 
 Adds the tier the agents actually talk to. 2.0.0 published the detection

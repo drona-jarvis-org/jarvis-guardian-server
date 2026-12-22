@@ -76,3 +76,42 @@ def substitute_json_body(raw: bytes, mapping: dict[str, str]) -> tuple[bytes, in
         return raw, 0
     new_obj = _substitute_value(obj, pairs)
     return json.dumps(new_obj, ensure_ascii=False).encode("utf-8"), hits
+
+
+def collect_strings(raw: bytes, *, limit: int = 200_000) -> list[str]:
+    """Every string value in a JSON body, in document order.
+
+    The gateway cannot assume a request shape — Anthropic's `messages`,
+    OpenAI's `messages`, a system prompt, tool definitions and tool results
+    all carry user content, and each provider spells them differently. Walking
+    every string is what keeps this provider-agnostic, exactly as masking and
+    substitution already are.
+
+    `limit` caps the total characters handed to the scanner so one very large
+    request cannot turn into an unbounded engine call.
+    """
+    try:
+        obj = json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return []
+
+    out: list[str] = []
+    total = 0
+
+    def walk(v):
+        nonlocal total
+        if total >= limit:
+            return
+        if isinstance(v, str):
+            if v.strip():
+                out.append(v)
+                total += len(v)
+        elif isinstance(v, dict):
+            for item in v.values():
+                walk(item)
+        elif isinstance(v, list):
+            for item in v:
+                walk(item)
+
+    walk(obj)
+    return out

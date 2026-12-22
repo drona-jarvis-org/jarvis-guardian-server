@@ -21,7 +21,11 @@ from control_plane.services import (
     pii_service,
     pii_store,
 )
-from control_plane.services.gateway.masking import mask_json_body, substitute_json_body
+from control_plane.services.gateway.masking import (
+    collect_strings,
+    mask_json_body,
+    substitute_json_body,
+)
 
 _HOP_BY_HOP = {
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
@@ -52,6 +56,11 @@ async def prepare_body(user: dict, subpath: str, body: bytes) -> tuple[bytes, in
             req_log.info("gateway masked user=%s subpath=%s hits=%d",
                          user["username"], subpath, mask_hits)
     if await pii_service.is_enabled():
+        # Scan this request before substituting. The pool only ever held what
+        # an agent had already anonymised, so a caller with nothing installed
+        # -- the entire point of the gateway -- got a pure passthrough.
+        if settings.gateway_scan_requests:
+            await _pool_this_request(user, body)
         forward = await pii_store.forward_map(user["user_id"])
         if forward:
             body, pii_hits = substitute_json_body(body, forward)
@@ -59,6 +68,27 @@ async def prepare_body(user: dict, subpath: str, body: bytes) -> tuple[bytes, in
                 req_log.info("gateway pii-substituted user=%s subpath=%s hits=%d",
                              user["username"], subpath, pii_hits)
     return body, mask_hits, pii_hits
+
+
+async def _pool_this_request(user: dict, body: bytes) -> None:
+    """Run the request's own strings through the anonymiser so its PII is in
+    the pool before substitution, and so the reply can be reversed.
+
+    Best-effort by design. A scanner outage must not take the gateway down
+    with it: the request still goes upstream, and the values this pass would
+    have caught are simply not substituted -- which is what happened on every
+    request before this existed. It is logged rather than raised, because a
+    silent downgrade is the failure this whole tier exists to prevent.
+    """
+    chunks = collect_strings(body)
+    if not chunks:
+        return
+    try:
+        await pii_service.anonymize_chunks(user, chunks, "gateway", None)
+    except Exception as exc:                        # noqa: BLE001 - see above
+        req_log.warning("gateway scan failed user=%s (%s) - forwarding with "
+                        "only the existing pool substituted",
+                        user["username"], exc)
 
 
 async def reverse_pii_map(user: dict) -> dict[str, str]:

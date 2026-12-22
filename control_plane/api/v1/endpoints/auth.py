@@ -44,6 +44,11 @@ async def login(body: LoginRequest, request: Request, response: Response):
         _set_session_cookie(response, token)
     else:
         await throttle.record_failure(body.username, ip)
+        # 401, not 200. The throttle branch above already answers 429, so a
+        # bare rejection returning 200 was an oversight, not a convention --
+        # and a client that checks the status code, which is the normal thing
+        # to do, reads "200" as "signed in" and carries on unauthenticated.
+        response.status_code = 401
     return result
 
 
@@ -64,6 +69,7 @@ async def token(body: LoginRequest, request: Request, response: Response):
         await throttle.clear(body.username, ip)
     else:
         await throttle.record_failure(body.username, ip)
+        response.status_code = 401
     return result
 
 
@@ -84,15 +90,20 @@ async def logout(request: Request, response: Response):
 
 
 @router.get("/me")
-async def me(request: Request):
+async def me(request: Request, response: Response):
     user = await current_user(request)
-    return {"authenticated": False} if not user else {"authenticated": True, **user}
+    if not user:
+        response.status_code = 401
+        return {"authenticated": False}
+    return {"authenticated": True, **user}
 
 
 @router.post("/change-password")
-async def change_password(request: Request, body: ChangePasswordRequest):
+async def change_password(request: Request, response: Response,
+                          body: ChangePasswordRequest):
     user = await current_user(request)
     if not user:
+        response.status_code = 401
         return {"ok": False, "error": "Not authenticated"}
     return await auth_controller.change_password(user["id"], body.current_password, body.new_password)
 

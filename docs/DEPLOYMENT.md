@@ -103,6 +103,63 @@ Definitions then come from `config/entities/*.csv` and cannot be edited at
 runtime. That is the right setup for a developer trying the scanner, and for
 embedding it in something else.
 
+`JG_MODE=regex` skips the model download entirely and starts in about a
+second. It detects every pattern-backed entity and no names or addresses.
+
+#### If you DO set `JG_DATABASE_URL`, migrate and seed first
+
+The Compose entrypoint runs these for you. Running uvicorn directly does not,
+and the engine does not create its own schema:
+
+```bash
+export JG_DATABASE_URL=postgresql+psycopg2://guardian:…@localhost:5432/guardian
+python -m app.cli migrate     # creates the tables
+python -m app.cli seed        # loads the 133 definitions; existing rows are left alone
+```
+
+Skip them and the engine starts anyway, logs `entity store unreachable —
+falling back to the seed CSV`, and serves detection from the shipped CSV. It
+is `/health` that tells you which happened:
+
+```json
+{"status": "degraded",
+ "entity_source": "seed csv (database unreachable)",
+ "degraded": ["entity definitions: … edits made in the portal are NOT in use"]}
+```
+
+`entity_source: "postgres"` means the definitions really did come from the
+database. Anything beginning `seed csv (` means runtime edits are not in
+effect, however healthy the rest of the response looks.
+
+### The control plane from source
+
+Compose is the supported path; this is what it does underneath, and it is
+what the walkthrough in `docs/VALIDATION.md` was run against.
+
+```bash
+pip install -r control_plane/requirements.txt
+
+# Register the control plane with the engine once and keep the pair.
+curl -sX POST http://localhost:8600/api/v1/apps/register \
+     -H 'Content-Type: application/json' \
+     -H "X-Admin-Token: $JG_ADMIN_TOKEN" \
+     -d '{"app_name":"control-plane"}'
+
+export JG_CP_DATABASE_URL=postgresql://guardian:…@localhost:5432/guardian_cp
+export JG_CP_ENGINE_URL=http://localhost:8600
+export JG_CP_ENGINE_APP_KEY=…          # from the call above
+export JG_CP_ENGINE_APP_SECRET=…       # shown once, never stored in plaintext
+export JG_CP_SESSION_COOKIE_SECURE=false   # ONLY for a local http:// trial
+
+uvicorn control_plane.main:app --port 8610
+```
+
+The control plane creates its own schema and seeds the first admin on boot,
+printing that password once. Registration is one-shot per `app_name`: a
+second call returns `409 app_name '…' is already registered`, because the
+secret is shown once and never recoverable. Delete `db/app.json` or register
+a different name.
+
 ---
 
 ## 3. GPU

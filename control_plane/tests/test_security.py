@@ -268,3 +268,39 @@ def test_placeholder_translation_preserves_string_literals():
     assert _to_pg("SELECT ? , 'what? no' , ?") == "SELECT $1 , 'what? no' , $2"
     assert _to_pg("SELECT 'it''s ? fine', ?") == "SELECT 'it''s ? fine', $1"
     assert _to_pg("SELECT 1") == "SELECT 1"
+
+
+def test_a_rejected_password_is_401_not_200(db):
+    """A wrong password used to answer 200 with {"ok": false}.
+
+    The throttle branch in the same handler already answered 429, so this was
+    an oversight rather than a convention -- and the cost of it is not
+    cosmetic: a client that checks the status code, which is the ordinary
+    thing to do, reads 200 as "signed in" and carries on unauthenticated. The
+    body keeps its shape, because the dashboard reads `d.ok`, not the status.
+    """
+    from control_plane.main import app
+
+    async def run():
+        async with _client(app) as c:
+            return await c.post("/api/v1/auth/login", json={
+                "username": "admin", "password": "not-the-password-xyz"})
+
+    r = asyncio.run(run())
+    assert r.status_code == 401, f"got {r.status_code}"
+    assert r.json()["ok"] is False
+    assert "set-cookie" not in {k.lower() for k in r.headers}
+
+
+def test_unauthenticated_me_is_401_not_200(db):
+    """`/auth/me` answered 200 with {"authenticated": false}, so a caller
+    testing `r.ok` concluded it had a session."""
+    from control_plane.main import app
+
+    async def run():
+        async with _client(app) as c:
+            return await c.get("/api/v1/auth/me")
+
+    r = asyncio.run(run())
+    assert r.status_code == 401, f"got {r.status_code}"
+    assert r.json()["authenticated"] is False

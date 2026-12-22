@@ -38,6 +38,11 @@ def database_url() -> str:
     return os.environ.get("JG_DATABASE_URL", "").strip()
 
 
+# None = never attempted, True = rows came from the database, False = fell
+# back to the CSV. Read by entity_source() for /health.
+_entities_from_db: bool | None = None
+
+
 def db_enabled() -> bool:
     return bool(database_url())
 
@@ -126,15 +131,37 @@ def init_db() -> None:
     log.info("migrations up to date")
 
 
+def entity_source() -> str:
+    """Where the definitions in use ACTUALLY came from: "postgres", "seed csv",
+    or "seed csv (database unreachable)".
+
+    `db_enabled()` only says a DSN was configured. It is not evidence the
+    database answered, and reporting the configured intent as though it were
+    the live state is how an operator edits a definition in the portal, sees
+    it saved, and never finds out the running pipeline is still on the CSV it
+    shipped with.
+    """
+    if not db_enabled():
+        return "seed csv"
+    if _entities_from_db is True:
+        return "postgres"
+    if _entities_from_db is False:
+        return "seed csv (database unreachable)"
+    return "seed csv (not loaded yet)"
+
+
 def fetch_entities() -> list[dict[str, Any]]:
     """Every ENABLED entity, as the row dicts entity_taxonomy expects.
 
     Returns [] -- not an error -- when the database is unreachable or empty,
     so the caller falls back to the seed CSV. A scanner that refuses to scan
     because a definitions database is down is worse than one that scans with
-    the definitions it shipped with.
+    the definitions it shipped with. It records which happened, so `/health`
+    can say so rather than report the DSN as though it were the source.
     """
+    global _entities_from_db
     if not db_enabled():
+        _entities_from_db = None
         return []
     try:
         from sqlalchemy import text
@@ -145,7 +172,16 @@ def fetch_entities() -> list[dict[str, Any]]:
                 "       label_required, score, category, jurisdictions, regulations, risk"
                 "  FROM entities WHERE enabled = TRUE ORDER BY slug"
             )).mappings().all()
+        if not rows:
+            # Reachable but empty: the schema exists and has no enabled rows,
+            # or `migrate` ran and `seed` did not. The CSV is used either way.
+            _entities_from_db = False
+            log.warning("entity store returned no enabled rows - falling back to "
+                        "the seed CSV (did `python -m app.cli seed` run?)")
+            return []
+        _entities_from_db = True
         return [dict(r) for r in rows]
     except Exception as exc:  # noqa: BLE001 - any driver error degrades to CSV
+        _entities_from_db = False
         log.warning("entity store unreachable (%s) - falling back to the seed CSV", exc)
         return []
