@@ -1,5 +1,18 @@
 # Detection modes
 
+There are **two intelligence modes**, and a stripped-down variant of the
+first:
+
+| | What corroborates the patterns | Leaves the host |
+|---|---|:--:|
+| **Mode 1 — `local`** *(default)* | local NER models and a decision model | never |
+| **Mode 2 — `llm`** | an SLM or LLM via Bedrock, LiteLLM, vLLM or Ollama | scanned text → your model |
+| *variant — `regex`* | nothing: patterns and checksums alone | never |
+
+Both modes stand on the same deterministic floor: 133 patterns with checksum
+validators. What differs is what votes alongside them. `regex` is mode 1 with
+the models removed — fully auditable, ~1 s cold start, no download at all.
+
 A mode is a named preset over four detection layers. It exists so an operator
 picks one word rather than reasoning about which combination of layers is
 coherent.

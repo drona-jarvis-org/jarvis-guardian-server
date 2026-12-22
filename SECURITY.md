@@ -72,3 +72,93 @@ separate.
 **Patterns are compiled before they are stored.** A saved pattern that does
 not compile would disable its entity, with a missed detection weeks later as
 the only symptom.
+
+---
+
+## The control plane
+
+This is the tier agents and operators talk to. It holds the credentials, the
+incident history and the live anonymisation pools, so its posture matters
+more than the engine's.
+
+### Hardening checklist
+
+| | |
+|---|---|
+| `JG_CP_ADMIN_PASSWORD` | Set it, or read the generated one from the logs and change it. There is no built-in default. |
+| `JG_CP_SESSION_COOKIE_SECURE` | Keep `true`. `false` is for a local http trial only — over plain http the browser never returns the cookie anyway. |
+| `JG_CP_TRUST_PROXY_HEADERS` | Only `true` behind a proxy you control. The login throttle counts per IP; with no proxy in front, a forgeable `X-Forwarded-For` gives an attacker a fresh address per guess. |
+| `JG_CP_PUBLIC_BASE_URL` | Required behind a proxy or tunnel, so install commands and browser-login links are built from the address users actually reach. |
+| `JG_CP_LOG_LEVEL` | Keep `info`. `debug` logs full request bodies — in this service, other people's secrets and personal data. |
+| `JG_CP_REDIS_URL` | Required for more than one worker, and must stay non-persistent. |
+| `JG_CP_WORKERS` | More than 1 without Redis is silently wrong: a reply de-anonymised by a worker that never saw the request reaches the user still pseudonymous. |
+| TLS | Terminate in front. Gateway keys travel in the URL path. |
+
+### Design decisions worth knowing
+
+**There is no built-in admin password.** Not even `admin/admin` behind a
+must-change flag: that still leaves a window in which anyone who can reach
+the port owns the dashboard, including every deployment that never completes
+the first login. The password is taken from the environment, or generated,
+printed once and required to change.
+
+**The audit trail cannot be forged.** `POST /api/v1/ingest` takes the
+username from the authenticated key and ignores any username in the body. The
+endpoint was previously open: anyone who could reach the server could write
+whatever they liked into the record a security owner reviews. Every audit
+read is authenticated too, and a test sweeps every route and fails on any
+that is reachable unauthenticated and not on an explicit allowlist.
+
+**An agent key cannot mint credentials.** Creating users and issuing API keys
+needs an operator session. An agent key sends events and asks for verdicts.
+
+**A degraded scanner says so.** `/health` reports `degraded` and names the
+layer when something the configuration asked for is not running. This exists
+because the opposite happened: with its model absent, the analyzer failed to
+load and scans of documents full of identifiers returned
+`has_sensitive_data: false`. Not an error — clean. That is the most dangerous
+answer a DLP tool has.
+
+**The dashboard loads no third-party code.** Tailwind, Alpine and Chart.js
+are vendored with their SHA-256 recorded in
+`control_plane/static/vendor/README.md`; fonts are the system stack. A console
+that renders an organisation's incident history should not execute whatever a
+CDN returns that day, tell that CDN the IP of every operator who opens it, or
+go blank on an air-gapped network. The CSP allows no inline script.
+
+**Known residual:** the CSP still needs `'unsafe-eval'`. Alpine evaluates its
+`x-` expressions, and the Tailwind browser build compiles classes at runtime.
+Removing it means a build step for the CSS and a rewrite of the templates'
+reactivity. It is documented rather than quietly present.
+
+### What fails open and what fails closed
+
+| Situation | Behaviour | Why |
+|---|---|---|
+| Detection engine unreachable | **open** — the verdict says `backend_unreachable`, the agent is told, work continues | A DLP tool that halts every developer when one service restarts gets uninstalled that afternoon. The event is still recorded. |
+| NER model missing | **open, loudly** — patterns and validators still run, `/health` says `degraded` | Partial detection beats none; silent partial detection is the thing to avoid. |
+| Redis unreachable | **falls back** to per-process state, with a warning | Correct for one worker, silently wrong for several — so compose always sets it. |
+| Database unreachable | **closed** — the service refuses to start | Without it there is no policy and no audit trail, so there is nothing to enforce or record. |
+| `JG_ADMIN_TOKEN` unset | **closed** — administrative routes return 503 | Unset must never mean open. |
+| Gateway upstream unreachable | **closed** — 502 to the client | The alternative is forwarding unmasked. |
+| Unknown gateway provider | **closed** — 404 | The upstream registry is fixed; a caller cannot name a destination. |
+
+The fail-open choices are deliberate and are the ones to revisit first if
+your threat model is an insider rather than an accident.
+
+### Public routes
+
+Everything is authenticated except these, which are reachable before anyone
+has a credential, by design:
+
+| Routes | Why |
+|---|---|
+| `/health`, `/static/*`, `/openapi.json`, `/docs`, `/redoc` | liveness for orchestrators; vendored CSS and JS; API documentation |
+| `/`, `/login`, `/activate`, `/pii-playground` | HTML pages that redirect to `/login` themselves when there is no session |
+| `/api/v1/auth/login`, `/token`, `/logout`, `/me`, `/change-password`, `/device/start`, `/device/poll/{code}` | these *are* the way in. `login` and `token` share one throttle counter: 10 failures per username and IP in 15 minutes, then 429 with `Retry-After` |
+| `/download`, `/download/manifest`, `/download/setup/{os}`, `/download/uninstall/{os}`, `/download/bin/{os}`, `/download/installer/{os}`, `/api/v1/install/manifest` | a machine has no credential until the agent is installed, so the installer and the manifest describing it must be fetchable first |
+| `/api/v1/gateway/{provider}/{api_key}/{subpath}` | authenticates itself — the key is in the path, because that is the only thing a base-URL override can carry |
+
+This list is not documentation that can drift: it is the literal allowlist in
+`control_plane/tests/test_security.py`, and a test sweeps every registered
+route and fails on any that is unauthenticated and not on it.
