@@ -149,7 +149,6 @@ jobs:
       - name: Images build
         run: |
           docker build -t jg-api:ci .
-          docker build -t jg-portal:ci ./portal
           # Built from the REPOSITORY ROOT with -f: the control plane imports
           # nothing from app/, but its build context is the repo so the paths
           # in the Dockerfile match the layout everywhere else.
@@ -158,6 +157,6 @@ jobs:
           # usually means a dependency arrived that nobody meant to ship. The
           # control plane should stay small — it is the tier with no models.
           # One repository per call: `docker images` takes at most one argument.
-          for img in jg-api:ci jg-portal:ci jg-control-plane:ci; do
+          for img in jg-api:ci jg-control-plane:ci; do
             docker images --format "  {{.Repository}}:{{.Tag}}  {{.Size}}" "$img"
           done
