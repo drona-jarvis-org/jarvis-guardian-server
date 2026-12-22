@@ -89,7 +89,20 @@ def create_app() -> FastAPI:
 
     @app.get("/health")
     async def health():
-        return {"status": "ok", "service": "jarvis_guard_server",
+        # `degraded` means a layer the configuration asked for is not running.
+        # Detection still answers, with less than the operator configured, and
+        # a scanner quietly doing less than it was told to is how a DLP tool
+        # reports "clean" on data it can no longer see.
+        ner_degraded = settings.ner_layer_enabled and not presidio_adapter.ner_ready()
+        degraded = []
+        if ner_degraded:
+            degraded.append(f"ner model {settings.presidio.spacy_model} not loaded "
+                            f"— patterns and validators still run, names and "
+                            f"addresses in free text do not")
+        if settings.regex_layer_enabled and not presidio_adapter.is_ready():
+            degraded.append("pattern analyzer not loaded — NO pattern detection")
+        return {"status": "degraded" if degraded else "ok",
+                "service": "jarvis_guard_server",
                 "mode": settings.mode,
                 "entity_source": "postgres" if db_enabled() else "seed csv",
                 "entities": len(TAXONOMY),
@@ -98,7 +111,9 @@ def create_app() -> FastAPI:
                 "llm_layer": settings.llm_layer_enabled,
                 "precision_control": settings.precision_control_enabled,
                 "ensemble_ready": registry.is_ready(),
-                "presidio_ready": presidio_adapter.is_ready()}
+                "presidio_ready": presidio_adapter.is_ready(),
+                "ner_model_ready": presidio_adapter.ner_ready(),
+                "degraded": degraded}
 
     @app.get("/config")
     async def config():

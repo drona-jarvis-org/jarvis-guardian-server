@@ -755,3 +755,54 @@ def test_gateway_route_accepts_both_providers():
 
     paths = {r.path for r in app.routes}
     assert "/api/v1/gateway/{provider_name}/{api_key}/{subpath:path}" in paths
+
+
+def test_adapter_supports_every_method_the_repositories_call(db):
+    """The adapter exists to present asyncpg through the aiosqlite-shaped API
+    the repositories were written against. A method it forgets is a 500 on
+    whichever route uses it — which is exactly how executemany was found."""
+    import pathlib
+    import re
+
+    from control_plane.db.database import _Conn
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    used = set()
+    for py in root.rglob("*.py"):
+        if "tests" in py.parts:
+            continue
+        used |= set(re.findall(r"\bdb\.([a-z_]+)\(", py.read_text()))
+    missing = sorted(m for m in used if not hasattr(_Conn, m))
+    assert not missing, f"adapter is missing: {missing}"
+
+
+def test_executemany_inserts_every_row(db):
+    """request_id is nullable here on purpose: this test is about the adapter
+    batching rows, not about the mappings' parent row."""
+    import asyncio
+
+    from control_plane.db import database
+
+    POOL = "executemany-test-pool"
+
+    async def go():
+        async with database.connect() as conn:
+            await conn.execute("DELETE FROM pii_mappings WHERE pool=?", (POOL,))
+            await conn.executemany(
+                "INSERT INTO pii_mappings (request_id, pool, entity_type, "
+                "original_value, anon_value, ts) VALUES (?,?,?,?,?,?)",
+                [(None, POOL, "email", f"a{i}@example.com", f"b{i}@example.net",
+                  "2026-01-01T00:00:00Z") for i in range(5)],
+            )
+            # An empty batch must be a no-op, not a crash: asyncpg rejects an
+            # empty argument list.
+            await conn.executemany(
+                "INSERT INTO pii_mappings (request_id, pool, entity_type, "
+                "original_value, anon_value, ts) VALUES (?,?,?,?,?,?)", [])
+            cur = await conn.execute(
+                "SELECT count(*) FROM pii_mappings WHERE pool=?", (POOL,))
+            row = await cur.fetchone()
+            await conn.execute("DELETE FROM pii_mappings WHERE pool=?", (POOL,))
+            return row[0]
+
+    assert asyncio.run(go()) == 5
