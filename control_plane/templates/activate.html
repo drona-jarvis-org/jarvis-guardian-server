@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Jarvis Guardian — Activated</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  *{-webkit-font-smoothing:antialiased;}
+  body{background:#eef1f5;color:#111827;font-family:'Inter',system-ui,-apple-system,sans-serif;
+    background-image:radial-gradient(720px circle at 50% -5%, rgba(99,102,241,.16), transparent 55%);}
+</style>
+</head>
+<body class="min-h-screen flex items-center justify-center">
+<div class="w-full max-w-md px-4 text-center">
+  <div id="icon" class="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-5" style="background:linear-gradient(135deg,#6d5ae6,#5b4bd6);box-shadow:0 10px 30px -8px rgba(99,102,241,.7)">
+    <svg class="w-9 h-9 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+  </div>
+  <h1 id="title" class="text-2xl font-bold tracking-tight">You're signed in</h1>
+  <p id="msg" class="text-[#4b5563] mt-2">Jarvis Guardian on this machine now has your key. You can close this tab and return to your app.</p>
+  <div style="background:#fff;border:1px solid #e5e7eb;border-radius:16px;box-shadow:0 24px 60px -30px rgba(17,24,39,.14);" class="p-6 mt-6 text-left">
+    <div class="text-xs font-semibold uppercase tracking-wider text-[#6b7280]">Machine</div>
+    <div id="host" class="font-medium mt-1">—</div>
+    <div class="text-xs font-semibold uppercase tracking-wider text-[#6b7280] mt-4">Signed in as</div>
+    <div id="who" class="font-medium mt-1">—</div>
+  </div>
+  <p class="text-[#9ca3af] text-xs mt-6">Jarvis Guardian — AI Data Loss Prevention</p>
+</div>
+<script>
+  const r = __RESULT__;
+  const host = document.getElementById('host'), who = document.getElementById('who');
+  if (r && r.ok) {
+    host.textContent = r.hostname || 'this machine';
+    who.textContent = r.username || '';
+    if (r.already) {
+      document.getElementById('title').textContent = 'Already activated';
+      document.getElementById('msg').textContent = 'This machine was already signed in. You can close this tab.';
+    }
+  } else {
+    document.getElementById('icon').style.background = 'linear-gradient(135deg,#f97066,#dc2626)';
+    document.getElementById('icon').innerHTML = '<svg class="w-9 h-9 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>';
+    document.getElementById('title').textContent = 'Activation failed';
+    document.getElementById('msg').textContent = (r && r.error) || 'This activation link is invalid or expired. Start sign-in again from the app.';
+    host.parentElement.style.display = 'none';
+  }
+</script>
+</body>
+</html>

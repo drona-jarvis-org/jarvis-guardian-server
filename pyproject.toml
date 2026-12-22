@@ -29,7 +29,7 @@ ignore = [
 # locally and third-party in CI -- the package is not installed there, so the
 # import order it demanded differed by machine and the lint gate failed on a
 # file that was clean on the author's laptop.
-known-first-party = ["app"]
+known-first-party = ["app", "control_plane"]
 
 [tool.ruff.lint.per-file-ignores]
 # Tests deliberately use assert, long literal fixtures, and imports inside

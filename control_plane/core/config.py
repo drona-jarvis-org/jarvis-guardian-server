@@ -1,0 +1,170 @@
+"""
+Jarvis Guardian control plane — settings (env-driven, typed).
+
+Every value here is read from the environment, prefixed `JG_CP_`, so a
+deployment is configured by `.env` and `docker-compose.yml` alone and nothing
+in this file needs editing. The detection engine in `app/` uses the `JG_`
+prefix; the two services share one `.env` and never share a variable name.
+
+This service makes NO model calls of its own. Every detection, masking and
+anonymisation decision is delegated over HTTP to the detection engine — see
+`control_plane/services/guard_client.py` and the `engine_*` settings below.
+Model tiers, prompts and provider credentials are configured there.
+"""
+from __future__ import annotations
+
+import secrets
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="JG_CP_", env_file=".env", extra="ignore")
+
+    # ── App ──────────────────────────────────────────────────────────────────
+    app_name: str = "Jarvis Guardian"
+    app_version: str = "2.1.0"
+
+    # Public origin of this server, as a browser reaches it. Used to build the
+    # install one-liner and the device-login URL shown to users. Empty means
+    # "derive it from the incoming request", which is right for a single host
+    # and wrong behind a proxy that rewrites Host -- set it explicitly there.
+    public_base_url: str = ""
+
+    # ── Storage ──────────────────────────────────────────────────────────────
+    # Uploaded agent binaries/installers live here. A named volume in compose.
+    data_dir: Path = Path("/data")
+
+    # ── Database (PostgreSQL) ────────────────────────────────────────────────
+    # asyncpg DSN -- plain `postgresql://`, NOT SQLAlchemy's
+    # `postgresql+psycopg2://`. The detection engine uses the latter; they are
+    # different drivers and the URLs are not interchangeable.
+    database_url: str = "postgresql://guardian:guardian@localhost:5432/guardian"
+    db_pool_min: int = 1
+    db_pool_max: int = 10
+    db_command_timeout: float = 30.0
+
+    # ── Cache (Redis) ────────────────────────────────────────────────────────
+    # Holds the anonymisation pools and the gateway's mask literals. Both are
+    # sensitive, and both are deliberately NOT persisted: compose runs Redis
+    # with `--save "" --appendonly no`, so they live in memory with a TTL and
+    # a restart simply starts fresh. Empty disables Redis and falls back to a
+    # per-process dictionary -- correct only for a single worker, which is why
+    # a multi-worker deployment must set this. See SECURITY.md.
+    redis_url: str = ""
+
+    # ── Logging ──────────────────────────────────────────────────────────────
+    # "debug" logs full request bodies, prompts and content. That is a
+    # deliberate foot-gun for a service that handles other people's secrets,
+    # so the default here is "info" -- operational metadata only.
+    log_level: str = "info"
+
+    # ── Auth ─────────────────────────────────────────────────────────────────
+    admin_username: str = "admin"
+    # The first-boot admin password. Leave it empty and the server generates a
+    # strong one, prints it once, and marks the account must-change. There is
+    # deliberately no default password: a security console whose credentials
+    # are published in its own source is not one.
+    admin_password: str = ""
+
+    api_key_ttl: int = 60 * 60 * 24 * 90   # issued api_key validity (90 days)
+    session_ttl: int = 60 * 60 * 24 * 7    # dashboard session cookie (7 days)
+    device_code_ttl: int = 60 * 10         # browser-login code lifetime (10 min)
+
+    # Set false ONLY for a local http:// trial. Over plain http a Secure
+    # cookie is never sent back, so the dashboard cannot log in at all.
+    session_cookie_secure: bool = True
+    session_cookie_samesite: str = "lax"
+
+    # Take the client IP from X-Forwarded-For / X-Real-IP. Off by default:
+    # with no proxy in front, anyone can set that header, and the login
+    # throttle counts per IP -- trusting it unconditionally would let a single
+    # attacker present a fresh address on every guess and never be limited.
+    # Turn it on only when a proxy you control sets the header.
+    trust_proxy_headers: bool = False
+
+    default_globally_enabled: bool = True  # Guardian ON for everyone on a fresh DB
+
+    # ── PII pipeline ─────────────────────────────────────────────────────────
+    # pii_chunk_chars: client-side chunk size in characters -- every prompt,
+    #   attached file and tool/MCP result is split this way before being sent.
+    # pii_batch_size:  how many chunks a client sends per request.
+    # Both are served to clients via GET /api/v1/pii/config, so the whole
+    # fleet picks up a change without redeploying the agent.
+    pii_default_enabled: bool = True
+    pii_chunk_chars: int = 4000
+    pii_batch_size: int = 10
+    pii_pool_ttl: int = 60 * 60 * 24        # pool lifetime (seconds)
+
+    # ── URL / download guard ─────────────────────────────────────────────────
+    # Intercepts shell commands that fetch from the network (curl/wget/git and
+    # package managers). A URL whose host is not whitelisted prompts the user;
+    # whitelisted hosts pass silently. Deterministic -- no model involved.
+    url_default_enabled: bool = True
+    url_default_whitelist: list[str] = Field(default_factory=lambda: [
+        "pypi.org", "files.pythonhosted.org", "registry.npmjs.org",
+        "registry.yarnpkg.com", "crates.io", "static.crates.io",
+        "proxy.golang.org", "rubygems.org", "packagist.org",
+        "formulae.brew.sh", "ghcr.io", "deb.debian.org", "dl-cdn.alpinelinux.org",
+        "github.com", "raw.githubusercontent.com", "objects.githubusercontent.com",
+        "gitlab.com", "bitbucket.org",
+    ])
+
+    # ── File-read sensitivity mode: block | mask-send | let-go ───────────────
+    file_mode: str = "block"
+
+    # ── Masking gateway ──────────────────────────────────────────────────────
+    # The agent points ANTHROPIC_BASE_URL at this server; the gateway masks
+    # registered secrets in the outgoing body, forwards upstream, then
+    # de-anonymises the reply on the way back.
+    gateway_anthropic_upstream: str = "https://api.anthropic.com"
+    gateway_connect_timeout: float = 10.0
+    gateway_read_timeout: float = 300.0    # streaming replies run long
+
+    # ── Detection engine (the `app/` service in this repo) ───────────────────
+    # Empty URL means "not configured" -- callers treat the feature as
+    # unavailable rather than failing hard (see services/guard_client.py).
+    # The key/secret pair comes from the engine's POST /api/v1/apps/register.
+    engine_url: str = ""
+    engine_app_key: str = ""
+    engine_app_secret: str = ""            # set via env only -- never commit
+    # 60s proved too tight once /guardian/inspect began running the credential
+    # and PII chains concurrently against the same model endpoint: the scan
+    # timed out and its verdict was lost. Sized for the slower chain under
+    # contention rather than in isolation.
+    engine_timeout: int = 120
+
+    @field_validator("session_cookie_samesite")
+    @classmethod
+    def _samesite(cls, v: str) -> str:
+        v = v.lower().strip()
+        if v not in ("lax", "strict", "none"):
+            raise ValueError("session_cookie_samesite must be lax, strict or none")
+        return v
+
+    @field_validator("file_mode")
+    @classmethod
+    def _file_mode(cls, v: str) -> str:
+        v = v.lower().strip()
+        if v not in ("block", "mask-send", "let-go"):
+            raise ValueError("file_mode must be block, mask-send or let-go")
+        return v
+
+    @property
+    def log_dir(self) -> Path:
+        return self.data_dir / "logs"
+
+    def generated_admin_password(self) -> str:
+        """A fresh, strong password for first boot when none was supplied."""
+        return secrets.token_urlsafe(18)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()
