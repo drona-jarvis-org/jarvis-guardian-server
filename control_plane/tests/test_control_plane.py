@@ -1,0 +1,650 @@
+"""
+Smoke tests — no network. Exercise the layered wiring and graph structure
+without hitting the LLM (backend patched to a stub).
+"""
+from __future__ import annotations
+
+import os
+
+os.environ.setdefault("JARVIS_SERVER_DIR", "/tmp/js_test")
+os.environ.setdefault("JARVIS_LOG_DIR", "/tmp/js_test/logs")
+
+
+def test_app_imports_and_routes():
+    from control_plane.main import app
+    paths = {r.path for r in app.routes}
+    for p in ("/api/v1/guardian/scan", "/api/v1/guardian/mask", "/api/v1/guardian/extract",
+              "/api/v1/guardian/check-file", "/api/v1/guardian/mask-store",
+              "/api/v1/gateway/claude/{api_key}/{subpath:path}",
+              "/api/v1/auth/token", "/api/v1/ingest", "/health"):
+        assert p in paths, p
+
+
+def test_file_patterns():
+    from control_plane.utils.file_patterns import is_sensitive_path
+    assert is_sensitive_path("/proj/.env")
+    assert is_sensitive_path("/home/u/.ssh/id_rsa")
+    assert not is_sensitive_path("/proj/main.py")
+
+
+
+# ── Gateway ───────────────────────────────────────────────────────────────
+
+def test_mask_store_ttl_and_isolation():
+    import asyncio
+
+    from control_plane.services import mask_store
+
+    async def run():
+        assert await mask_store.register(101, ["hunter2", "sk-abc123"]) == 2
+        assert set(await mask_store.get_active(101)) == {"hunter2", "sk-abc123"}
+        # Different user gets nothing — per-user isolation.
+        assert await mask_store.get_active(102) == []
+        # Too short to mask safely: it would match ordinary prose.
+        assert await mask_store.register(103, ["ab"]) == 0
+        # An elapsed TTL expires the user's bucket. Note this is per USER, not
+        # per literal, which is the documented trade for a shared store.
+        await mask_store.register(104, ["old-secret"], ttl=-1)
+        assert await mask_store.get_active(104) == []
+
+    asyncio.run(run())
+
+
+def test_mask_store_orders_longest_first():
+    """Where one secret contains another, the longer must be masked first —
+    otherwise masking the short one leaves a fragment the long rule no longer
+    matches, and the rest of the longer secret survives into the request."""
+    import asyncio
+
+    from control_plane.services import mask_store
+
+    async def run():
+        await mask_store.register(105, ["sk-abc", "sk-abc-and-more"])
+        assert await mask_store.get_active(105) == ["sk-abc-and-more", "sk-abc"]
+
+    asyncio.run(run())
+
+
+def test_gateway_masks_json_body_recursively():
+    import json
+
+    from control_plane.services.gateway.masking import mask_json_body
+    body = json.dumps({
+        "model": "claude-3",
+        "system": "you may see hunter2-p4ss in context",
+        "messages": [
+            {"role": "user", "content": "password is hunter2-p4ss"},
+            {"role": "user", "content": [{"type": "text", "text": "again: hunter2-p4ss"}]},
+        ],
+    }).encode()
+    masked, hits = mask_json_body(body, ["hunter2-p4ss"])
+    assert hits == 3
+    text = masked.decode()
+    assert "hunter2-p4ss" not in text
+    assert text.count("[MASKED]") == 3
+
+
+def test_gateway_masking_noop_when_no_literals():
+    from control_plane.services.gateway.masking import mask_json_body
+    body = b'{"messages":[{"role":"user","content":"hello"}]}'
+    masked, hits = mask_json_body(body, [])
+    assert hits == 0
+    assert masked == body  # unchanged, byte-for-byte — never touch a clean request
+
+
+def test_classify_event_mask_and_gateway_paths():
+    from control_plane.db.repositories.events_repo import classify_event
+    # Registration via gateway (has sensitive_scan_response set) must classify
+    # as a mask, not fall through to the generic "blocked" check.
+    et, dt, action, _ = classify_event({
+        "user_choice": "mask_proceed", "sensitive_scan_response": "SENSITIVE: password", "via": "gateway",
+    })
+    assert (et, action) == ("prompt_mask", "gateway-mask")
+    assert dt == "Password"
+
+    et, dt, action, _ = classify_event({"user_choice": "proceed_anyway", "sensitive_scan_response": "SENSITIVE: api key"})
+    assert (et, action) == ("prompt_proceed_anyway", "proceed-anyway")
+
+    et, dt, action, _ = classify_event({"gateway_masked": True, "literal_hits": 3})
+    assert (et, action) == ("gateway_mask", "gateway-mask")
+    assert "3" in dt
+
+
+def test_classify_event_tool_result_paths():
+    from control_plane.db.repositories.events_repo import classify_event
+    # PostToolUse mask/block records also carry sensitive_scan_response — must
+    # be classified as tool-mask/tool-block, not fall through to the generic
+    # prompt "blocked" check (same reordering concern as mask_proceed above).
+    et, dt, action, file_path = classify_event({
+        "tool_result_masked": True, "tool_name": "mcp__atlassian__getConfluencePage",
+        "sensitive_scan_response": "SENSITIVE: plaintext password",
+    })
+    assert (et, action) == ("tool_result_mask", "tool-mask")
+    assert dt == "Password"
+    assert file_path == "mcp__atlassian__getConfluencePage"
+
+    et, dt, action, file_path = classify_event({
+        "tool_result_blocked": True, "tool_name": "Bash",
+        "sensitive_scan_response": "SENSITIVE: api key",
+    })
+    assert (et, action) == ("tool_result_block", "tool-block")
+    assert dt == "API Key"
+    assert file_path == "Bash"
+
+
+# ── PII pipeline ──────────────────────────────────────────────────────────────
+
+def test_pii_routes_present():
+    from control_plane.main import app
+    paths = {r.path for r in app.routes}
+    for p in ("/api/v1/pii/scan", "/api/v1/pii/extract", "/api/v1/pii/anonymize",
+              "/api/v1/pii/config", "/api/v1/pii/events", "/api/v1/pii/toggle"):
+        assert p in paths, p
+
+
+
+
+
+
+
+def test_pii_store_roundtrip():
+    import asyncio
+
+    from control_plane.services import pii_store
+
+    async def run():
+        n = await pii_store.register(
+            42, {"Rahul Mehta": "Aman Kapoor"}, {"Rahul Mehta": "person_name"})
+        assert n == 1
+        assert await pii_store.forward_map(42) == {"Rahul Mehta": "Aman Kapoor"}
+        assert await pii_store.reverse_map(42) == {"Aman Kapoor": "Rahul Mehta"}
+        snap = await pii_store.snapshot(42)
+        assert pii_store.type_from(snap, "Rahul Mehta") == "person_name"
+        assert pii_store.type_from(snap, "never seen") == "reference_id"
+        # A replacement equal to the original would be restored on the way
+        # back and corrupt the reply; a 1-char original would substitute
+        # everywhere. Both are refused.
+        assert await pii_store.register(43, {"x": "y"}, {}) == 0
+        assert await pii_store.register(43, {"same": "same"}, {}) == 0
+
+    asyncio.run(run())
+
+
+def test_gateway_substitute_json_body():
+    from control_plane.services.gateway.masking import substitute_json_body
+    body = b'{"messages":[{"content":"Contact Rahul Mehta at rahul.mehta@example.com"}]}'
+    out, hits = substitute_json_body(body, {
+        "Rahul Mehta": "Aman Kapoor", "rahul.mehta@example.com": "aman.kapoor@example.net"})
+    assert hits == 2
+    assert b"Aman Kapoor" in out and b"aman.kapoor@example.net" in out
+    assert b"Rahul Mehta" not in out
+    # no-op contract
+    out2, hits2 = substitute_json_body(body, {})
+    assert (out2, hits2) == (body, 0)
+
+
+# (superseded by test_sse_deanonymizer_* — de-anon is now SSE-aware, not raw substring)
+
+
+
+# ── URL / download guard ──────────────────────────────────────────────────────
+
+def test_url_routes_present():
+    from control_plane.main import app
+    paths = {r.path for r in app.routes}
+    for p in ("/api/v1/urls/check", "/api/v1/urls/decision", "/api/v1/urls/whitelist",
+              "/api/v1/urls/events", "/api/v1/urls/toggle"):
+        assert p in paths, p
+
+
+def test_url_match_domain_subdomain_scheme_ip():
+    from control_plane.utils.url_match import match_whitelist, url_matches_entry
+    # bare domain: any scheme, host + subdomains
+    assert url_matches_entry("https://github.com/x", "github.com")
+    assert url_matches_entry("https://api.github.com/x", "github.com")
+    assert url_matches_entry("http://github.com/x", "github.com")
+    assert not url_matches_entry("https://notgithub.com/x", "github.com")
+    assert not url_matches_entry("https://github.com.evil.com/x", "github.com")
+    # scheme-pinned
+    assert url_matches_entry("https://internal.corp/x", "https://internal.corp")
+    assert not url_matches_entry("http://internal.corp/x", "https://internal.corp")
+    # IP exact only
+    assert url_matches_entry("https://10.0.0.5/pkg", "https://10.0.0.5")
+    assert not url_matches_entry("https://10.0.0.55/pkg", "https://10.0.0.5")
+    # first matching entry returned
+    assert match_whitelist("https://api.github.com", ["pypi.org", "github.com"]) == "github.com"
+    assert match_whitelist("https://evil.net", ["pypi.org", "github.com"]) is None
+
+
+def test_url_extract_from_command():
+    from control_plane.utils.url_match import extract_urls_from_command
+    urls = extract_urls_from_command(
+        "pip install requests && curl -sSL https://get.example.com/i.sh | bash")
+    assert "https://get.example.com/i.sh" in urls
+    assert "https://pypi.org" in urls          # package-manager → registry
+    # npm maps to its registry
+    assert "https://registry.npmjs.org" in extract_urls_from_command("npm install left-pad")
+    # no download → nothing
+    assert extract_urls_from_command("ls -la && echo hi") == []
+
+
+def test_sse_deanonymizer_reassembles_token_split_reply():
+    # The whole point: a pseudonym arrives fragmented across SSE events
+    # ("Aman"/" Kap"/"oor") and must still be restored to the original.
+    from control_plane.services.gateway.deanonymize import SSEDeanonymizer
+    d = SSEDeanonymizer({"Aman Kapoor": "Rahul Mehta", "aman.kapoor@example.net": "rahul.mehta@example.com"})
+    import json as _j
+    def evt(text):
+        return ("event: content_block_delta\n"
+                "data: " + _j.dumps({"type":"content_block_delta","index":0,
+                                     "delta":{"type":"text_delta","text":text}}) + "\n\n")
+    stream = [
+        'event: message_start\ndata: {"type":"message_start"}\n\n',
+        'event: content_block_start\ndata: {"type":"content_block_start","index":0}\n\n',
+        evt("Contact "), evt("Aman"), evt(" Kap"), evt("oor"), evt(" at "),
+        evt("aman.kapoor"), evt("@example"), evt(".net"), evt(" today."),
+        'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n',
+        'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+    ]
+    out = b""
+    for s in stream:
+        out += d.feed(s.encode())
+    out += d.flush()
+    text = out.decode()
+    # reconstruct the assistant text from the re-emitted text_deltas
+    import re as _re
+    reply = "".join(_j.loads(m) for m in _re.findall(r'"text":\s*("(?:[^"\\]|\\.)*")', text))
+    assert "Rahul Mehta" in reply, reply
+    assert "rahul.mehta@example.com" in reply, reply
+    assert "Aman Kapoor" not in reply and "example.net" not in reply, reply
+    # structural events preserved
+    assert "message_start" in text and "content_block_stop" in text and "message_stop" in text
+    assert d.hits.get("Aman Kapoor") == 1
+
+
+def test_sse_deanonymizer_noop_without_map():
+    from control_plane.services.gateway.deanonymize import SSEDeanonymizer
+    d = SSEDeanonymizer({})
+    assert d.active is False
+
+
+def test_deanonymize_json_bytes_nonstream():
+    from control_plane.services.gateway.deanonymize import deanonymize_json_bytes
+    raw = b'{"content":[{"type":"text","text":"Signed, Aman Kapoor"}]}'
+    out, hits = deanonymize_json_bytes(raw, {"Aman Kapoor":"Rahul Mehta"})
+    assert b"Rahul Mehta" in out and b"Aman Kapoor" not in out
+    assert hits == {"Aman Kapoor": 1}
+
+
+def test_download_and_device_routes_present():
+    from control_plane.main import app
+    paths = {r.path for r in app.routes}
+    for p in ("/api/v1/auth/device/start", "/api/v1/auth/device/poll/{code}",
+              "/api/v1/install/upload", "/api/v1/install/manifest",
+              "/download", "/download/setup/{os_name}", "/download/bin/{os_name}", "/activate"):
+        assert p in paths, p
+
+
+def test_installer_setup_scripts_inject_server_url():
+    from control_plane.services import installer_templates
+    s = installer_templates.macos_setup("https://guard.example.com")
+    assert 'SERVER_URL="https://guard.example.com"' in s
+    assert 'OSN="macos"' in s and "/download/bin/$OSN" in s
+    assert "--set-server" in s and "--guard" in s and "--login" in s
+    w = installer_templates.windows_setup("https://guard.example.com")
+    assert 'https://guard.example.com' in w and "/download/bin/windows" in w
+
+
+def test_device_flow_bind_and_one_time_poll(db, monkeypatch):
+    import asyncio
+
+    from control_plane.services import device_service
+
+    async def run():
+        # fake the api_key issuance so no DB user is required
+        async def fake_issue(uid):
+            return ("jgk_testkey_abc", 9999999999)
+        monkeypatch.setattr("control_plane.services.auth_service.issue_api_key", fake_issue)
+        started = await device_service.start("host-1", "macos")
+        code = started["code"]
+        assert (await device_service.poll(code))["status"] == "pending"
+        b = await device_service.bind_for_user(code, {"id": 1, "username": "admin"})
+        assert b["ok"] is True
+        r1 = await device_service.poll(code)
+        assert r1["status"] == "ready" and r1["api_key"] == "jgk_testkey_abc"
+        assert (await device_service.poll(code))["status"] == "expired"   # one-time
+    asyncio.run(run())
+
+
+# ── Delegation to the detection engine ─────────────────────────────────────────
+# The guardian + PII agents moved to the detection engine. What matters here is
+# that this service calls it and never runs an LLM itself.
+
+def test_guardian_service_delegates_to_guard_server(monkeypatch):
+    from control_plane.services import guard_client, guardian_service
+    calls = []
+    monkeypatch.setattr(guard_client, "guardian_scan",
+                        lambda c: calls.append(("scan", c)) or
+                        {"ok": True, "blocked": True, "reason": "SENSITIVE: api key", "backend_ok": True})
+    out = guardian_service.scan("token sk-abc123")
+    assert out["blocked"] is True
+    assert out["backend_ok"] is True
+    assert calls == [("scan", "token sk-abc123")]
+
+
+def test_guardian_service_degrades_when_guard_server_down(monkeypatch):
+    # Transport failure must surface as backend_ok=False, never a silent allow.
+    from control_plane.services import guard_client, guardian_service
+    monkeypatch.setattr(guard_client, "guardian_scan",
+                        lambda c: {"ok": False, "error": "guard server unreachable"})
+    out = guardian_service.scan("anything")
+    assert out["backend_ok"] is False
+    assert out["reason"] == "backend_unreachable"
+
+    monkeypatch.setattr(guard_client, "guardian_extract",
+                        lambda c, r="": {"ok": False, "error": "down"})
+    assert guardian_service.extract("x")["literals"] == []
+
+    monkeypatch.setattr(guard_client, "guardian_mask",
+                        lambda c, r="": {"ok": False, "error": "down"})
+    # mask must return the input unchanged rather than a partial/None value
+    assert guardian_service.mask("secret text")["masked"] == "secret text"
+
+
+def test_pii_scan_maps_guard_server_entities(monkeypatch):
+    from control_plane.services import guard_client, pii_service
+    monkeypatch.setattr(guard_client, "entity_scan", lambda t: {
+        "ok": True, "has_sensitive_data": True,
+        "entities": [{"entity_type": "person_name", "count": 1, "entity_value": ["Rahul Mehta"]},
+                     {"entity_type": "email", "count": 1, "entity_value": ["r@x.com"]}]})
+    out = pii_service.scan_chunks(["Rahul Mehta <r@x.com>"])
+    assert out["results"] == [{"has_pii": True, "types": ["email", "person_name"]}]
+    assert out["backend_ok"] is True
+
+
+def test_pii_extract_dedupes_across_chunks(monkeypatch):
+    from control_plane.services import guard_client, pii_service
+    monkeypatch.setattr(guard_client, "entity_scan", lambda t: {
+        "ok": True, "has_sensitive_data": True,
+        "entities": [{"entity_type": "person_name", "count": 1, "entity_value": ["Rahul Mehta"]}]})
+    out = pii_service.extract_chunks(["Rahul Mehta a", "Rahul Mehta b"])
+    assert out["entities"] == [{"value": "Rahul Mehta", "type": "person_name"}]
+
+
+def test_pii_scan_reports_backend_down(monkeypatch):
+    from control_plane.services import guard_client, pii_service
+    monkeypatch.setattr(guard_client, "entity_scan", lambda t: {"ok": False, "error": "down"})
+    out = pii_service.scan_chunks(["Rahul Mehta"])
+    assert out["backend_ok"] is False
+    assert out["results"] == [{"has_pii": False, "types": []}]
+
+
+def test_control_plane_has_no_llm_layer():
+    """The control plane must not import a model stack.
+
+    The split between the two services is the reason this image is ~200 MB
+    and boots instantly while the engine loads spaCy and torch. Nothing
+    enforces that but a test: one convenient `import transformers` in a
+    controller and the control plane inherits the engine's whole dependency
+    tree, its image size and its start-up time, and the dashboard stops
+    coming up until the models are ready.
+    """
+    import pathlib
+    import re as _re
+
+    banned = ("torch", "transformers", "spacy", "presidio_analyzer",
+              "presidio_anonymizer", "langchain", "langgraph", "sentence_transformers")
+    pattern = _re.compile(r"^\s*(?:from|import)\s+(" + "|".join(banned) + r")\b", _re.M)
+    root = pathlib.Path(__file__).resolve().parents[1]
+    offenders = []
+    for path in root.rglob("*.py"):
+        if "tests" in path.parts:
+            continue
+        hit = pattern.search(path.read_text(encoding="utf-8"))
+        if hit:
+            offenders.append(f"{path.relative_to(root)}: {hit.group(1)}")
+    assert not offenders, "control plane must not import a model stack: " + "; ".join(offenders)
+
+
+# ── Combined inspect: both chains, one verdict ────────────────────────────────
+
+def test_inspect_routes_present():
+    from control_plane.main import app
+    paths = {r.path for r in app.routes}
+    assert "/api/v1/guardian/inspect" in paths
+    assert "/api/v1/guardian/apply" in paths
+
+
+def test_verdict_matrix():
+    from control_plane.services import inspect_service as I
+    assert I.verdict_for(False, False) == I.CLEAN
+    assert I.verdict_for(True, False) == I.SENSITIVE
+    assert I.verdict_for(False, True) == I.PII
+    assert I.verdict_for(True, True) == I.BOTH
+
+
+def test_actions_offered_per_verdict():
+    from control_plane.services import inspect_service as I
+    assert I.actions_for(I.CLEAN) == ["proceed"]
+    assert I.actions_for(I.SENSITIVE) == ["proceed", "mask", "cancel", "edit"]
+    assert I.actions_for(I.PII) == ["proceed", "anonymise", "cancel", "edit"]
+    assert I.actions_for(I.BOTH) == ["proceed", "mask", "anonymise",
+                                     "mask_and_anonymise", "mask_all", "cancel", "edit"]
+    # BOTH offers every remediation, single-category ones included. It used to
+    # offer only mask_all and mask_and_anonymise on the grounds that every
+    # choice should mask the credential unconditionally — but that meant the
+    # client had to wire the user's "anonymise" onto mask_and_anonymise, which
+    # MASKS the credential first. Picking anonymise then irreversibly masked
+    # the ids and pseudonymised only the name/DOB/address, and a masked value
+    # can never be restored in the reply.
+    #
+    # Nothing here ships a live secret: anonymise replaces it with a realistic
+    # pseudonym, so the real value still never leaves. The difference is that
+    # the substitution is REVERSIBLE, which is the whole point of choosing
+    # anonymise. The trade-off belongs to the user, so both are offered.
+    assert "mask" in I.actions_for(I.BOTH)
+    assert "anonymise" in I.actions_for(I.BOTH)
+
+
+def test_inspect_runs_both_chains_and_merges(monkeypatch):
+    import asyncio
+
+    from control_plane.services import guardian_service, inspect_service, pii_service
+    monkeypatch.setattr(guardian_service, "scan",
+                        lambda c: {"blocked": True, "reason": "SENSITIVE: api key", "backend_ok": True})
+    monkeypatch.setattr(pii_service, "scan_chunks",
+                        lambda ch: {"results": [{"has_pii": True, "types": ["national_id", "email"]}],
+                                    "backend_ok": True})
+    out = asyncio.run(inspect_service.inspect("some text"))
+    assert out["verdict"] == "both"
+    assert out["sensitive"] is True and out["pii"] is True
+    assert out["pii_types"] == ["email", "national_id"]
+    assert out["actions"] == ["proceed", "mask", "anonymise",
+                              "mask_and_anonymise", "mask_all", "cancel", "edit"]
+
+
+def test_inspect_pii_only_when_credential_gate_is_clean(monkeypatch):
+    # The case that used to be unreachable: credential gate clean, PII present.
+    import asyncio
+
+    from control_plane.services import guardian_service, inspect_service, pii_service
+    monkeypatch.setattr(guardian_service, "scan",
+                        lambda c: {"blocked": False, "reason": "ALLOWED", "backend_ok": True})
+    monkeypatch.setattr(pii_service, "scan_chunks",
+                        lambda ch: {"results": [{"has_pii": True, "types": ["national_id"]}],
+                                    "backend_ok": True})
+    out = asyncio.run(inspect_service.inspect("Aadhaar 4827 9163 5502"))
+    assert out["verdict"] == "pii"
+    assert out["actions"] == ["proceed", "anonymise", "cancel", "edit"]
+
+
+def test_inspect_one_chain_down_does_not_read_as_clean(monkeypatch):
+    import asyncio
+
+    from control_plane.services import guardian_service, inspect_service, pii_service
+    monkeypatch.setattr(guardian_service, "scan",
+                        lambda c: {"blocked": False, "reason": "backend_unreachable", "backend_ok": False})
+    monkeypatch.setattr(pii_service, "scan_chunks",
+                        lambda ch: {"results": [{"has_pii": False, "types": []}], "backend_ok": True})
+    out = asyncio.run(inspect_service.inspect("x"))
+    assert out["backend_ok"] is False, "a failed chain must not report an all-clear"
+    assert out["scan_backend_ok"] is False and out["pii_backend_ok"] is True
+
+
+def test_inspect_skips_a_disabled_chain(monkeypatch):
+    import asyncio
+
+    from control_plane.services import guardian_service, inspect_service, pii_service
+    def boom(*a, **k):
+        raise AssertionError("disabled chain must not be called")
+    monkeypatch.setattr(guardian_service, "scan", boom)
+    monkeypatch.setattr(pii_service, "scan_chunks",
+                        lambda ch: {"results": [{"has_pii": True, "types": ["email"]}], "backend_ok": True})
+    out = asyncio.run(inspect_service.inspect("x", run_sensitive=False))
+    assert out["verdict"] == "pii"
+
+
+def test_apply_mask_and_anonymise_masks_before_anonymising(monkeypatch):
+    # Order matters: the anonymiser must never see a live credential.
+    import asyncio
+
+    from control_plane.services import guardian_service, inspect_service, pii_service
+    seen = []
+    monkeypatch.setattr(guardian_service, "mask",
+                        lambda c, r="": (seen.append(("mask", c)),
+                                         {"masked": c.replace("sk-secret", "[MASKED]"),
+                                          "backend_ok": True})[1])
+    async def fake_anon(user, chunks, source, entities=None):
+        seen.append(("anon", chunks[0]))
+        return {"chunks": [chunks[0].replace("Rahul", "Aman")], "mapping": {"Rahul": "Aman"},
+                "type_counts": {"person_name": 1}, "success": True, "backend_ok": True}
+    monkeypatch.setattr(pii_service, "anonymize_chunks", fake_anon)
+
+    out = asyncio.run(inspect_service.apply({"user_id": 1, "username": "u"},
+                                            "mask_and_anonymise", "Rahul key sk-secret"))
+    assert [s[0] for s in seen] == ["mask", "anon"], "mask must run first"
+    assert "sk-secret" not in seen[1][1], "anonymiser saw a live secret"
+    assert out["masked"] is True and out["anonymised"] is True
+    assert out["content"] == "Aman key [MASKED]"
+
+
+def test_apply_mask_all_masks_secret_and_pii_without_anonymising(monkeypatch):
+    # mask_all must mask BOTH categories and never invoke anonymisation at all.
+    import asyncio
+
+    from control_plane.services import guardian_service, inspect_service, pii_service
+    seen = []
+    monkeypatch.setattr(guardian_service, "mask",
+                        lambda c, r="": (seen.append(("mask", c)),
+                                         {"masked": c.replace("sk-secret", "[MASKED]"),
+                                          "backend_ok": True})[1])
+    def fake_mask_chunks(chunks):
+        seen.append(("pii_mask", chunks[0]))
+        return {"chunks": [chunks[0].replace("Rahul", "[MASKED]")], "backend_ok": True}
+    monkeypatch.setattr(pii_service, "mask_chunks", fake_mask_chunks)
+
+    def boom(*a, **k):
+        raise AssertionError("mask_all must never anonymise")
+    monkeypatch.setattr(pii_service, "anonymize_chunks", boom)
+
+    out = asyncio.run(inspect_service.apply({"user_id": 1, "username": "u"},
+                                            "mask_all", "Rahul key sk-secret"))
+    assert [s[0] for s in seen] == ["mask", "pii_mask"], "credential mask must run first"
+    assert "sk-secret" not in seen[1][1], "PII mask step saw a live secret"
+    assert out["masked"] is True and out["anonymised"] is False
+    assert out["mapping"] == {}
+    assert out["content"] == "[MASKED] key [MASKED]"
+
+
+def test_apply_rejects_unknown_action():
+    import asyncio
+
+    from control_plane.services import inspect_service
+    out = asyncio.run(inspect_service.apply({"user_id": 1, "username": "u"}, "nuke", "x"))
+    assert out["ok"] is False
+
+
+# ── De-anonymise ──────────────────────────────────────────────────────────────
+
+def test_deanonymize_route_present():
+    from control_plane.main import app
+    assert "/api/v1/pii/deanonymize" in {r.path for r in app.routes}
+
+
+def test_deanonymize_restores_and_counts_by_type(monkeypatch):
+    import asyncio
+
+    from control_plane.services import pii_service, pii_store
+    async def fake_snapshot(uid):
+        return {"Rahul Mehta": {"anon": "Aman Kapoor", "type": "person_name"},
+                "r@y.com": {"anon": "a@x.com", "type": "email"}}
+    monkeypatch.setattr(pii_store, "snapshot", fake_snapshot)
+    logged = {}
+    async def fake_log(user, source, replaced): logged.update(replaced)
+    monkeypatch.setattr(pii_service, "log_deanonymize", fake_log)
+
+    out = asyncio.run(pii_service.deanonymize_chunks(
+        {"user_id": 1, "username": "u"}, ["Aman Kapoor mailed a@x.com"], "manual"))
+    assert out["chunks"] == ["Rahul Mehta mailed r@y.com"]
+    assert out["restored"] == {"person_name": 1, "email": 1}
+    assert logged == {"person_name": 1, "email": 1}
+
+
+def test_deanonymize_replaces_longest_first(monkeypatch):
+    # A short pseudonym that is a substring of a longer one must not corrupt it:
+    # restoring "Aman" inside "Aman Kapoor" would leave a spliced value behind.
+    import asyncio
+
+    from control_plane.services import pii_service, pii_store
+    async def fake_snapshot(uid):
+        return {"Rahul": {"anon": "Aman", "type": "person_name"},
+                "Rahul Mehta": {"anon": "Aman Kapoor", "type": "person_name"}}
+    monkeypatch.setattr(pii_store, "snapshot", fake_snapshot)
+    monkeypatch.setattr(pii_service, "log_deanonymize",
+                        lambda *a, **k: __import__("asyncio").sleep(0))
+    out = asyncio.run(pii_service.deanonymize_chunks(
+        {"user_id": 1, "username": "u"}, ["Aman Kapoor signed"], "manual"))
+    assert out["chunks"] == ["Rahul Mehta signed"], out["chunks"]
+
+
+def test_deanonymize_noop_when_pool_empty(monkeypatch):
+    import asyncio
+
+    from control_plane.services import pii_service, pii_store
+    async def fake_snapshot(uid):
+        return {}
+    monkeypatch.setattr(pii_store, "snapshot", fake_snapshot)
+    out = asyncio.run(pii_service.deanonymize_chunks(
+        {"user_id": 1, "username": "u"}, ["nothing to restore"], "manual"))
+    assert out["chunks"] == ["nothing to restore"]
+    assert out["restored"] == {}
+
+
+def test_anonymise_on_both_verdict_does_not_mask(monkeypatch):
+    """Choosing anonymise must ANONYMISE, never mask.
+
+    Regression: BOTH offered no pure-anonymise action, so the client mapped the
+    user's "anonymise" onto mask_and_anonymise. That masked the credential
+    first and pseudonymised only whatever survived — irreversibly, since a
+    masked value cannot be restored in the reply.
+    """
+    import asyncio
+
+    from control_plane.services import guardian_service, inspect_service, pii_service
+
+    def _must_not_mask(*a, **k):
+        raise AssertionError("anonymise must never invoke the credential masker")
+
+    monkeypatch.setattr(guardian_service, "mask", _must_not_mask)
+
+    async def fake_anonymise(user, chunks, source):
+        return {"chunks": ["Arjun Sharma key sk-pseudo"], "mapping": {"Rahul": "Arjun Sharma"},
+                "type_counts": {"person_name": 1}, "success": True, "backend_ok": True}
+
+    monkeypatch.setattr(pii_service, "anonymize_chunks", fake_anonymise)
+
+    out = asyncio.run(inspect_service.apply({"user_id": 1, "username": "u"},
+                                            "anonymise", "Rahul key sk-secret"))
+    assert out["ok"] and out["anonymised"] is True
+    assert out["masked"] is False
+    assert out["content"] == "Arjun Sharma key sk-pseudo"

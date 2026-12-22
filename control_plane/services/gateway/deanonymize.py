@@ -1,0 +1,178 @@
+"""
+Response-path de-anonymisation — restore original PII values in the model's
+reply before it reaches the user's screen.
+
+The model only ever saw anonymised pseudonyms ("Aman Kapoor"); its reply
+naturally repeats them. The gateway swaps them back to the originals on the
+way to the user, so the person reads their own real data while the wire to
+the provider never carried it.
+
+Why this must be SSE-aware
+──────────────────────────
+Anthropic streams a reply as Server-Sent Events, ONE TOKEN PER EVENT:
+
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Aman"}}
+
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" Kap"}}
+
+So a pseudonym like "Aman Kapoor" never appears as one contiguous run of
+bytes on the wire — JSON + SSE framing sits between every token. A naive
+substring replace over the raw stream therefore matches nothing. The
+SSEDeanonymizer reassembles the text-delta content across events, runs the
+anon→original replacement on the reassembled text, and re-emits valid
+content_block_delta events carrying the restored text. Non-text events
+(message_start, tool-use input_json_delta, ping, usage, stops) pass through
+untouched.
+
+A streaming-safe replacer holds back only the shortest suffix that could
+still be the start of a pseudonym, so a value split across events (or network
+chunks) is still caught, while output stays streaming.
+"""
+from __future__ import annotations
+
+import codecs
+import json
+
+
+class _Replacer:
+    """Longest-first anon→original substitution with occurrence counting."""
+
+    def __init__(self, reverse_map: dict[str, str]):
+        self._subs: list[tuple[str, str]] = sorted(
+            ((a, o) for a, o in reverse_map.items() if a and a != o),
+            key=lambda kv: len(kv[0]), reverse=True,
+        )
+        self._longest = max((len(a) for a, _ in self._subs), default=0)
+        self.hits: dict[str, int] = {}
+
+    @property
+    def active(self) -> bool:
+        return bool(self._subs)
+
+    def replace(self, text: str) -> str:
+        for anon, orig in self._subs:
+            if anon in text:
+                self.hits[anon] = self.hits.get(anon, 0) + text.count(anon)
+                text = text.replace(anon, orig)
+        return text
+
+    def safe_split(self, buf: str) -> tuple[str, str]:
+        """Split `buf` into (emit_now, hold). `hold` is the longest suffix of
+        buf that is a proper prefix of some pseudonym — it might be the start
+        of a value whose remainder hasn't streamed yet, so we keep it back."""
+        if not self._subs:
+            return buf, ""
+        limit = min(len(buf), self._longest - 1)
+        hold = 0
+        for k in range(limit, 0, -1):
+            suf = buf[-k:]
+            if any(len(a) > k and a.startswith(suf) for a, _ in self._subs):
+                hold = k
+                break
+        return buf[:len(buf) - hold], buf[len(buf) - hold:]
+
+
+class SSEDeanonymizer:
+    """Stream transformer for Anthropic `text/event-stream` responses."""
+
+    def __init__(self, reverse_map: dict[str, str]):
+        self._r = _Replacer(reverse_map)
+        self._dec = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        self._raw = ""          # buffered text, split into SSE events on \n\n
+        self._pending = ""      # reassembled text-delta content not yet safe to emit
+        self._index = 0         # current content block index
+
+    @property
+    def active(self) -> bool:
+        return self._r.active
+
+    @property
+    def hits(self) -> dict[str, int]:
+        return self._r.hits
+
+    def _text_delta_event(self, text: str) -> str:
+        if not text:
+            return ""
+        payload = {"type": "content_block_delta", "index": self._index,
+                   "delta": {"type": "text_delta", "text": text}}
+        return f"event: content_block_delta\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+    def _drain(self) -> str:
+        emit, self._pending = self._r.safe_split(self._pending)
+        return self._text_delta_event(self._r.replace(emit)) if emit else ""
+
+    def _flush_pending(self) -> str:
+        if not self._pending:
+            return ""
+        out = self._r.replace(self._pending)
+        self._pending = ""
+        return self._text_delta_event(out)
+
+    def _process_event(self, evt: str) -> str:
+        data = None
+        for line in evt.splitlines():
+            if line.startswith("data:"):
+                data = line[5:].strip()
+                break
+        obj = None
+        if data and data != "[DONE]":
+            try:
+                obj = json.loads(data)
+            except json.JSONDecodeError:
+                obj = None
+        etype = obj.get("type") if isinstance(obj, dict) else None
+
+        if etype == "content_block_start":
+            flushed = self._flush_pending()
+            self._index = obj.get("index", self._index)
+            return flushed + evt
+        if (etype == "content_block_delta" and isinstance(obj.get("delta"), dict)
+                and obj["delta"].get("type") == "text_delta"):
+            self._index = obj.get("index", self._index)
+            self._pending += obj["delta"].get("text", "")
+            return self._drain()                     # drop original delta, emit our re-chunked one
+        if etype == "content_block_stop":
+            return self._flush_pending() + evt
+        return evt                                    # everything else passes through
+
+    def feed(self, chunk: bytes) -> bytes:
+        self._raw += self._dec.decode(chunk)
+        out: list[str] = []
+        while "\n\n" in self._raw:
+            evt, self._raw = self._raw.split("\n\n", 1)
+            out.append(self._process_event(evt + "\n\n"))
+        return "".join(out).encode("utf-8")
+
+    def flush(self) -> bytes:
+        self._raw += self._dec.decode(b"", final=True)
+        out: list[str] = []
+        if self._raw.strip():
+            out.append(self._process_event(self._raw))
+            self._raw = ""
+        out.append(self._flush_pending())
+        return "".join(out).encode("utf-8")
+
+
+def deanonymize_json_bytes(raw: bytes, reverse_map: dict[str, str]) -> tuple[bytes, dict[str, int]]:
+    """Non-streaming path: replace pseudonyms in every string field of a JSON
+    body. Returns (bytes, hits). On invalid JSON, returns the input unchanged."""
+    r = _Replacer(reverse_map)
+    if not r.active:
+        return raw, {}
+    try:
+        obj = json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return raw, {}
+
+    def walk(v):
+        if isinstance(v, str):
+            return r.replace(v)
+        if isinstance(v, list):
+            return [walk(x) for x in v]
+        if isinstance(v, dict):
+            return {k: walk(x) for k, x in v.items()}
+        return v
+
+    return json.dumps(walk(obj), ensure_ascii=False).encode("utf-8"), r.hits

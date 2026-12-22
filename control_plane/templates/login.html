@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Jarvis Server — Login</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  [x-cloak]{display:none!important;}
+  *{-webkit-font-smoothing:antialiased;}
+  body{
+    background:#eef1f5;color:#111827;font-family:'Inter',system-ui,-apple-system,sans-serif;
+    background-image:
+      radial-gradient(720px circle at 50% -5%, rgba(99,102,241,0.16), transparent 55%),
+      radial-gradient(600px circle at 85% 100%, rgba(129,140,248,0.08), transparent 50%);
+    background-attachment:fixed;
+  }
+  input:-webkit-autofill{-webkit-box-shadow:0 0 0 100px #f9fafb inset!important;-webkit-text-fill-color:#111827!important;}
+  input:focus{outline:none;border-color:#5b4bd6!important;box-shadow:0 0 0 3px rgba(99,102,241,0.18);}
+</style>
+</head>
+<body class="min-h-screen flex items-center justify-center" x-data="loginApp()" x-cloak>
+
+<div class="w-full max-w-sm px-4">
+  <!-- Logo -->
+  <div class="flex flex-col items-center mb-8">
+    <div class="w-14 h-14 rounded-2xl flex items-center justify-center mb-4"
+      style="background:linear-gradient(135deg,#6d5ae6,#5b4bd6);box-shadow:0 10px 30px -8px rgba(99,102,241,0.7)">
+      <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+          d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+      </svg>
+    </div>
+    <h1 class="text-2xl font-bold text-[#111827] tracking-tight">Jarvis Server</h1>
+    <p class="text-[#6b7280] text-sm mt-1.5">Security Dashboard</p>
+  </div>
+
+  <!-- Card -->
+  <div style="background:linear-gradient(180deg,#ffffff,#ffffff);border:1px solid #e5e7eb;border-radius:18px;box-shadow:0 24px 60px -30px rgba(17,24,39,0.14);" class="p-8">
+
+    <!-- Change password banner -->
+    <template x-if="mustChange">
+      <div class="mb-5 px-4 py-3 rounded-lg text-sm" style="background:#fef3c7;border:1px solid #f59e0b;color:#b45309;">
+        You are using the default password. Please set a new password to continue.
+      </div>
+    </template>
+
+    <template x-if="!mustChange">
+      <div>
+        <h2 class="text-lg font-semibold text-[#111827] mb-6">Sign in</h2>
+        <form @submit.prevent="doLogin">
+          <div class="mb-4">
+            <label class="block text-xs font-semibold text-[#6b7280] uppercase tracking-wider mb-2">Username</label>
+            <input x-model="username" type="text" autocomplete="username" required
+              class="w-full px-4 py-3 rounded-lg text-sm text-[#111827] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              style="background:#f9fafb;border:1px solid #e5e7eb;"
+              placeholder="admin"/>
+          </div>
+          <div class="mb-6">
+            <label class="block text-xs font-semibold text-[#6b7280] uppercase tracking-wider mb-2">Password</label>
+            <input x-model="password" type="password" autocomplete="current-password" required
+              class="w-full px-4 py-3 rounded-lg text-sm text-[#111827] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              style="background:#f9fafb;border:1px solid #e5e7eb;"
+              placeholder="••••••••"/>
+          </div>
+          <template x-if="error">
+            <div class="mb-4 px-4 py-3 rounded-lg text-sm text-red-600" style="background:#fee2e2;border:1px solid #fca5a5;" x-text="error"></div>
+          </template>
+          <button type="submit" :disabled="loading"
+            class="w-full py-3 rounded-lg text-sm font-semibold text-white transition"
+            style="background:linear-gradient(135deg,#5b4bd6,#6d5ae6);"
+            :class="loading ? 'opacity-60 cursor-wait' : 'hover:opacity-90'">
+            <span x-text="loading ? 'Signing in…' : 'Sign in'"></span>
+          </button>
+        </form>
+      </div>
+    </template>
+
+    <!-- Change password form -->
+    <template x-if="mustChange">
+      <div>
+        <h2 class="text-lg font-semibold text-[#111827] mb-6">Set new password</h2>
+        <form @submit.prevent="doChangePassword">
+          <div class="mb-4">
+            <label class="block text-xs font-semibold text-[#6b7280] uppercase tracking-wider mb-2">Current password</label>
+            <input x-model="cpCurrent" type="password" required
+              class="w-full px-4 py-3 rounded-lg text-sm text-[#111827] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              style="background:#f9fafb;border:1px solid #e5e7eb;"/>
+          </div>
+          <div class="mb-4">
+            <label class="block text-xs font-semibold text-[#6b7280] uppercase tracking-wider mb-2">New password (min 8 chars)</label>
+            <input x-model="cpNew" type="password" required minlength="8"
+              class="w-full px-4 py-3 rounded-lg text-sm text-[#111827] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              style="background:#f9fafb;border:1px solid #e5e7eb;"/>
+          </div>
+          <div class="mb-6">
+            <label class="block text-xs font-semibold text-[#6b7280] uppercase tracking-wider mb-2">Confirm new password</label>
+            <input x-model="cpConfirm" type="password" required minlength="8"
+              class="w-full px-4 py-3 rounded-lg text-sm text-[#111827] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              style="background:#f9fafb;border:1px solid #e5e7eb;"/>
+          </div>
+          <template x-if="error">
+            <div class="mb-4 px-4 py-3 rounded-lg text-sm text-red-600" style="background:#fee2e2;border:1px solid #fca5a5;" x-text="error"></div>
+          </template>
+          <button type="submit" :disabled="loading"
+            class="w-full py-3 rounded-lg text-sm font-semibold text-white transition"
+            style="background:linear-gradient(135deg,#5b4bd6,#6d5ae6);"
+            :class="loading ? 'opacity-60 cursor-wait' : 'hover:opacity-90'">
+            <span x-text="loading ? 'Saving…' : 'Set password & continue'"></span>
+          </button>
+        </form>
+      </div>
+    </template>
+  </div>
+
+  <p class="text-center text-[#9ca3af] text-xs mt-6">Jarvis Guardian Security Platform</p>
+</div>
+
+<script>
+function _nextDest() {
+  try {
+    const n = new URLSearchParams(window.location.search).get('next');
+    if (n && n.startsWith('/')) return n;
+  } catch (e) {}
+  return '/';
+}
+function loginApp() {
+  return {
+    username: '',
+    password: '',
+    error: '',
+    loading: false,
+    mustChange: false,
+    cpCurrent: '',
+    cpNew: '',
+    cpConfirm: '',
+
+    async doLogin() {
+      this.error = '';
+      this.loading = true;
+      try {
+        const r = await fetch('/api/v1/auth/login', {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({username: this.username, password: this.password}),
+        });
+        const d = await r.json();
+        if (!d.ok) { this.error = d.error || 'Login failed'; return; }
+        if (d.must_change_password) {
+          this.mustChange = true;
+          this.cpCurrent = this.password;
+          return;
+        }
+        window.location.href = _nextDest();
+      } catch(e) {
+        this.error = 'Server unreachable';
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    async doChangePassword() {
+      this.error = '';
+      if (this.cpNew !== this.cpConfirm) { this.error = 'Passwords do not match'; return; }
+      this.loading = true;
+      try {
+        const r = await fetch('/api/v1/auth/change-password', {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({current_password: this.cpCurrent, new_password: this.cpNew}),
+        });
+        const d = await r.json();
+        if (!d.ok) { this.error = d.error || 'Failed'; return; }
+        window.location.href = _nextDest();
+      } catch(e) {
+        this.error = 'Server unreachable';
+      } finally {
+        this.loading = false;
+      }
+    },
+  };
+}
+</script>
+</body>
+</html>

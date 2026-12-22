@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Download Jarvis Guardian</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  [x-cloak]{display:none!important;}
+  *{-webkit-font-smoothing:antialiased;}
+  body{background:#eef1f5;color:#111827;font-family:'Inter',system-ui,-apple-system,sans-serif;
+    background-image:radial-gradient(900px circle at 15% -10%, rgba(99,102,241,0.10), transparent 55%);}
+  .mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
+  .card{background:#fff;border:1px solid #e5e7eb;border-radius:16px;box-shadow:0 1px 2px rgba(17,24,39,.06),0 12px 32px -20px rgba(17,24,39,.10);}
+</style>
+</head>
+<body x-data="dl()" x-init="init()" x-cloak class="min-h-screen">
+
+<header class="px-6 py-4 flex items-center gap-3 border-b border-[#e5e7eb]" style="background:rgba(255,255,255,.82);backdrop-filter:blur(12px);">
+  <div class="w-9 h-9 rounded-xl flex items-center justify-center" style="background:linear-gradient(135deg,#6d5ae6,#5b4bd6);box-shadow:0 6px 18px -6px rgba(99,102,241,.7)">
+    <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+  </div>
+  <span class="font-bold text-lg tracking-tight">Jarvis Guardian</span>
+  <span class="text-xs px-2 py-0.5 rounded-full" style="background:rgba(129,140,248,.14);color:#5b4bd6;border:1px solid rgba(129,140,248,.28);">AI DLP</span>
+  <a href="/" class="ml-auto text-sm font-medium text-[#6b7280] hover:text-[#5b4bd6]">Dashboard →</a>
+</header>
+
+<main class="max-w-5xl mx-auto px-6 py-12">
+  <h1 class="text-3xl font-bold tracking-tight">Install Jarvis Guardian</h1>
+  <p class="text-[#4b5563] mt-2 max-w-2xl">One setup file per OS. It installs the client, wires your IDEs (Claude Code, Cursor, Codex), and opens your browser to sign in — no keys to copy. This client is already pointed at <span class="mono text-[#5b4bd6]" x-text="server"></span>.</p>
+
+  <div class="grid md:grid-cols-3 gap-5 mt-8">
+    <template x-for="os in oses" :key="os.id">
+      <div class="card p-6 flex flex-col">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl flex items-center justify-center text-xl" style="background:#f3f4f6;" x-text="os.icon"></div>
+          <div>
+            <div class="font-semibold" x-text="os.name"></div>
+            <div class="text-xs text-[#6b7280]" x-show="os.avail" x-text="'v'+os.version+'  ·  '+os.size"></div>
+            <div class="text-xs text-[#9ca3af]" x-show="!os.avail">not published yet</div>
+          </div>
+        </div>
+        <a :href="os.avail ? (os.installer ? ('/download/installer/'+os.id) : ('/download/setup/'+os.id)) : null"
+           class="mt-5 py-2.5 rounded-lg text-sm font-semibold text-center transition"
+           :class="os.avail ? 'text-white hover:opacity-90' : 'text-[#9ca3af] cursor-not-allowed pointer-events-none'"
+           :style="os.avail ? 'background:linear-gradient(135deg,#5b4bd6,#6d5ae6);' : 'background:#f3f4f6;'"
+           x-text="os.avail ? ('Download for '+os.short+(os.installer ? ' ('+os.pkgext+')' : '')) : 'Coming soon'"></a>
+        <a x-show="os.avail && os.installer" :href="'/download/setup/'+os.id"
+           class="mt-2 text-xs text-center text-[#6b7280] hover:text-[#5b4bd6]">or use the setup script</a>
+        <div class="mt-4 text-xs text-[#6b7280]">
+          <div class="font-semibold text-[#374151] mb-1">Then run it:</div>
+          <div class="mono bg-[#f9fafb] border border-[#e5e7eb] rounded-lg p-2.5 break-all" x-text="os.run"></div>
+        </div>
+      </div>
+    </template>
+  </div>
+
+  <div class="card p-6 mt-8" style="border-color:#c7d2fe;background:#f5f3ff;">
+    <div class="font-semibold flex items-center gap-2">One-line install (macOS / Linux)
+      <span class="text-xs px-2 py-0.5 rounded-full" style="background:#ddd6fe;color:#5b4bd6;">recommended · no security prompt</span></div>
+    <div class="text-xs text-[#6b7280] mt-1">Runs the same setup as the installer, but pipes it straight to your shell — so macOS Gatekeeper never blocks it (no "could not verify" warning).</div>
+    <div class="mono text-sm bg-white border border-[#e5e7eb] rounded-lg p-3 mt-2 break-all" x-text="'curl -fsSL '+server+'/download/setup/macos | bash'"></div>
+    <div class="text-xs text-[#6b7280] mt-3">After install, sign in from the Jarvis tray/menu-bar icon or run <span class="mono">jarvis-guardian --login</span>. To remove it: <span class="mono">jarvis-guardian --uninstall</span>. Disabling Guardian means uninstalling it.</div>
+  </div>
+
+  <div class="card p-6 mt-5">
+    <div class="font-semibold">macOS blocked the .pkg? <span class="text-[#6b7280] font-normal">("Apple could not verify…")</span></div>
+    <div class="text-xs text-[#6b7280] mt-1">That's Gatekeeper on an unsigned package — the file is fine (don't Move to Bin). Approve it either way:</div>
+    <ul class="text-sm text-[#374151] mt-3 space-y-1.5 list-disc pl-5">
+      <li><b>System Settings ▸ Privacy &amp; Security</b> → scroll to the message about JarvisGuardian.pkg → <b>Open Anyway</b>, then re-open the pkg.</li>
+      <li>Or install from Terminal (no prompt):
+        <div class="mono text-xs bg-[#f9fafb] border border-[#e5e7eb] rounded-lg p-2.5 mt-1 break-all">sudo installer -pkg ~/Downloads/JarvisGuardian.pkg -target /</div></li>
+    </ul>
+    <div class="text-xs text-[#9ca3af] mt-3">A signed + notarized build opens with no prompt — that needs an Apple Developer ID Installer certificate.</div>
+  </div>
+</main>
+
+<script>
+function dl(){ return {
+  server: window.location.origin,
+  oses: [
+    {id:'macos', name:'macOS', short:'macOS', icon:'', avail:false, installer:false, pkgext:'.pkg', version:'', size:'',
+      run:'Double-click JarvisGuardian.pkg and follow the installer.'},
+    {id:'windows', name:'Windows', short:'Windows', icon:'⊞', avail:false, installer:false, pkgext:'.msi', version:'', size:'',
+      run:'Right-click install-jarvis-guardian.ps1  ->  Run with PowerShell'},
+    {id:'linux', name:'Linux', short:'Linux', icon:'🐧', avail:false, installer:false, pkgext:'', version:'', size:'',
+      run:'bash ~/Downloads/install-jarvis-guardian.sh'},
+  ],
+  fmtSize(b){ if(!b) return ''; const m=b/1048576; return m>=1?m.toFixed(1)+' MB':(b/1024).toFixed(0)+' KB'; },
+  async init(){
+    try{
+      const d = await fetch('/download/manifest').then(r=>r.json());
+      const inst = d.installers||{};
+      this.oses.forEach(o=>{ const e=inst[o.id]; if(e){
+        o.avail=true; o.version=e.version; o.size=this.fmtSize(e.size); o.installer=!!e.has_installer;
+        if(o.installer && o.id==='macos') o.run='Double-click JarvisGuardian.pkg and follow the installer.';
+        else if(o.id==='macos') o.run='Double-click install-jarvis-guardian.command (or: bash ~/Downloads/install-jarvis-guardian.command)';
+      }});
+    }catch(e){}
+  },
+}; }
+</script>
+</body>
+</html>
