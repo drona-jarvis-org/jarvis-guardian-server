@@ -891,3 +891,135 @@ def test_anthropic_deanonymisation_survives_small_deltas(size):
     for pseudonym, original in _REV_SPLIT.items():
         assert pseudonym not in text, f"{pseudonym} survived at delta size {size}"
         assert original in text
+
+
+# ── The gateway must never forward what it could not scan ───────────────────
+# Found by running the stack under docker compose: a stock install had no
+# engine credentials, every scan returned 401, and the gateway forwarded the
+# raw body upstream while answering 200 OK. anonymize_chunks does not raise on
+# that -- it reports backend_ok=False -- so the controller's try/except saw
+# nothing wrong. These pin both halves: the flag is honoured, and a failed
+# scan refuses the request instead of leaking it.
+
+def _unscannable(monkeypatch):
+    """Make the engine fail the way a 401 or an outage actually fails:
+    no exception, backend_ok=False, chunks handed back untouched."""
+    from control_plane.services import pii_service
+
+    async def fake(user, chunks, source, entities=None):
+        return {"chunks": chunks, "mapping": {}, "type_counts": {},
+                "success": False, "backend_ok": False}
+
+    monkeypatch.setattr(pii_service, "anonymize_chunks", fake)
+
+
+def _gateway_env(monkeypatch, fail_open: bool):
+    from control_plane.core.config import settings
+    from control_plane.services import (
+        enablement_service,
+        mask_store,
+        pii_service,
+        pii_store,
+    )
+
+    async def enabled(*a, **k):
+        return True
+
+    async def no_literals(*a, **k):
+        return []
+
+    async def no_forward(*a, **k):
+        return {}
+
+    monkeypatch.setattr(enablement_service, "is_enabled", enabled)
+    monkeypatch.setattr(pii_service, "is_enabled", enabled)
+    monkeypatch.setattr(mask_store, "get_active", no_literals)
+    monkeypatch.setattr(pii_store, "forward_map", no_forward)
+    monkeypatch.setattr(settings, "gateway_scan_requests", True)
+    monkeypatch.setattr(settings, "gateway_fail_open", fail_open)
+
+
+def test_failed_scan_is_not_reported_as_success(monkeypatch):
+    import asyncio
+
+    from control_plane.controllers import gateway_controller
+    _unscannable(monkeypatch)
+    ok = asyncio.run(gateway_controller._pool_this_request(
+        {"user_id": 1, "username": "u"}, b'{"messages":[{"content":"x"}]}'))
+    assert ok is False, "a scan the engine refused must not report success"
+
+
+def test_empty_body_is_not_a_scan_failure(monkeypatch):
+    import asyncio
+
+    from control_plane.controllers import gateway_controller
+    _unscannable(monkeypatch)
+    # No strings to scan: nothing can leak, so this must not refuse traffic.
+    ok = asyncio.run(gateway_controller._pool_this_request(
+        {"user_id": 1, "username": "u"}, b'{}'))
+    assert ok is True
+
+
+def test_gateway_refuses_a_request_it_could_not_scan(monkeypatch):
+    import asyncio
+
+    from control_plane.controllers import gateway_controller
+    _unscannable(monkeypatch)
+    _gateway_env(monkeypatch, fail_open=False)
+
+    body = b'{"messages":[{"content":"Aadhaar 7412 8596 3214"}]}'
+    with pytest.raises(gateway_controller.ScanUnavailable):
+        asyncio.run(gateway_controller.prepare_body(
+            {"user_id": 1, "username": "u"}, "v1/chat/completions", body))
+
+
+def test_fail_open_is_available_but_must_be_chosen(monkeypatch):
+    import asyncio
+
+    from control_plane.controllers import gateway_controller
+    _unscannable(monkeypatch)
+    _gateway_env(monkeypatch, fail_open=True)
+
+    body = b'{"messages":[{"content":"Aadhaar 7412 8596 3214"}]}'
+    out, _, _ = asyncio.run(gateway_controller.prepare_body(
+        {"user_id": 1, "username": "u"}, "v1/chat/completions", body))
+    assert out == body          # forwarded unchanged, as that setting asks
+
+
+def test_a_successful_scan_still_forwards(monkeypatch):
+    """The guard must not refuse traffic when the engine is healthy."""
+    import asyncio
+
+    from control_plane.controllers import gateway_controller
+    from control_plane.services import pii_service
+
+    async def fake(user, chunks, source, entities=None):
+        return {"chunks": chunks, "mapping": {}, "type_counts": {},
+                "success": True, "backend_ok": True}
+
+    monkeypatch.setattr(pii_service, "anonymize_chunks", fake)
+    _gateway_env(monkeypatch, fail_open=False)
+
+    body = b'{"messages":[{"content":"hello"}]}'
+    out, _, _ = asyncio.run(gateway_controller.prepare_body(
+        {"user_id": 1, "username": "u"}, "v1/chat/completions", body))
+    assert out == body
+
+
+def test_health_is_degraded_when_the_engine_is_unusable(monkeypatch):
+    """/health said engine_configured: true while every call 401'd."""
+    from control_plane.services import guard_client
+
+    monkeypatch.setattr(guard_client, "last_status", lambda: {
+        "configured": True, "usable": False,
+        "detail": "detection engine HTTP 401: bad credentials"})
+
+    from fastapi.testclient import TestClient
+
+    from control_plane.main import app
+    # No `with`: entering the context runs the lifespan, which wants Postgres.
+    # /health must answer without it -- that is the point of a health check.
+    body = TestClient(app).get("/health").json()
+    assert body["status"] == "degraded"
+    assert body["engine_usable"] is False
+    assert any("not usable" in d for d in body["degraded"])

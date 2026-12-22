@@ -54,6 +54,13 @@ _CSP = (
 async def lifespan(app: FastAPI):
     setup_logging()
     await init_db()
+    # Before serving: make sure we can actually talk to the detection engine.
+    # Blocking HTTP, but this runs once at startup with no requests in flight,
+    # and starting without it means the gateway refuses everything.
+    import asyncio
+
+    from control_plane.services import engine_bootstrap
+    await asyncio.to_thread(engine_bootstrap.ensure_credentials)
     try:
         yield
     finally:
@@ -120,9 +127,25 @@ def create_app() -> FastAPI:
     @app.get("/health")
     async def health():
         from control_plane.services import guard_client
-        return {"status": "ok", "service": settings.app_name,
+        engine = guard_client.last_status()
+        degraded: list[str] = []
+        if not engine["configured"]:
+            degraded.append("detection engine not configured (JG_CP_ENGINE_URL "
+                            "is empty) - nothing is being scanned")
+        elif engine["usable"] is False:
+            # Say it plainly. The gateway refuses requests it cannot scan, so
+            # an operator seeing 502s needs this line to know why, and one
+            # seeing 200s with fail-open on needs to know what that cost.
+            degraded.append(f"detection engine not usable: {engine['detail']} "
+                            f"- the gateway cannot scan requests")
+        return {"status": "degraded" if degraded else "ok",
+                "service": settings.app_name,
                 "version": settings.app_version,
-                "engine_configured": guard_client.is_configured()}
+                "engine_configured": engine["configured"],
+                "engine_usable": engine["usable"],
+                "engine_detail": engine["detail"],
+                "gateway_fail_open": settings.gateway_fail_open,
+                "degraded": degraded}
 
     # ── Download page + generated setup scripts + hosted binaries ────────────
     @app.get("/download", response_class=HTMLResponse)

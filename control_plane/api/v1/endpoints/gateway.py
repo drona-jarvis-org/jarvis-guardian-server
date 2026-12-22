@@ -50,7 +50,20 @@ async def gateway(provider_name: str, api_key: str, subpath: str, request: Reque
         raise HTTPException(status_code=401, detail="Invalid or expired api_key")
 
     body = await request.body()
-    masked_body, hits, pii_hits = await gateway_controller.prepare_body(user, subpath, body)
+    try:
+        masked_body, hits, pii_hits = await gateway_controller.prepare_body(
+            user, subpath, body)
+    except gateway_controller.ScanUnavailable as exc:
+        # 502, not 500: the failure is upstream of us, in the detection
+        # engine. Refusing is the point -- forwarding would put unscanned
+        # data on the wire while answering 200, so the caller would never
+        # learn that the protection they are paying for did not happen.
+        raise HTTPException(
+            status_code=502,
+            detail=(f"{exc} Set JG_CP_GATEWAY_FAIL_OPEN=true to forward "
+                    f"anyway, accepting that unscanned data leaves the "
+                    f"network."),
+        ) from exc
 
     try:
         client, resp = await gateway_controller.open_upstream(

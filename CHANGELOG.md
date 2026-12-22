@@ -4,6 +4,74 @@ All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.2] — 2026-12-22
+
+Found by running the stack as containers under `docker compose` for the first
+time — the one path 2.1.1 had not exercised. CI built both images and
+validated the YAML, but nothing had ever run `docker compose up` and put a
+request through it. Doing so surfaced a security defect that neither the test
+suite nor the from-source walkthrough could see, because both had working
+engine credentials and a stock install does not.
+
+### Fixed
+
+- **The gateway forwarded unprotected data when it could not scan, and
+  answered `200 OK`.** On a stock `docker compose up`,
+  `JG_CP_ENGINE_APP_KEY`/`SECRET` were empty, so the control plane could not
+  authenticate to the detection engine and every scan returned 401. The
+  2.1.1 request-scan was written to catch exceptions, but `anonymize_chunks`
+  does not raise on engine failure — it logs at INFO, hands the chunk back
+  unchanged and reports `backend_ok=False`, with a docstring telling callers
+  to check that flag. Nothing checked it. The result: a caller pointed their
+  base URL at the gateway, sent an Aadhaar number, a card number and an email,
+  got `200 OK`, and the provider received all three in clear. Verified
+  against a recording upstream before and after the fix.
+
+  The gateway now checks `backend_ok` and, by default, **refuses** a request
+  it could not scan with HTTP 502 rather than forwarding it.
+  `JG_CP_GATEWAY_FAIL_OPEN=true` restores the old forward-anyway behaviour
+  for operators who would rather keep answering than keep the data in; every
+  such request logs a `WARNING` and `/health` reports `gateway_fail_open`.
+
+- **A stock install had no engine credentials at all.** Nothing in Compose
+  ever performed the engine's `POST /api/v1/apps/register`, so the control
+  plane came up unable to scan anything. The control plane now registers
+  itself once at startup using `JG_CP_ENGINE_ADMIN_TOKEN` (wired to
+  `JG_ADMIN_TOKEN` in `docker-compose.yml`) and caches the minted pair at
+  `/data/engine_app.json`, mode `0600`, so restarts reuse it. The admin token
+  is used for that one registration and never for data-plane calls. Explicit
+  `JG_CP_ENGINE_APP_KEY`/`SECRET` still take precedence.
+
+- **The control plane's `/health` claimed `engine_configured: true` while
+  every engine call was failing.** It only checked that a URL string was set.
+  It now reports what the last real call actually did — `engine_usable` and
+  `engine_detail` — and goes `status: degraded` when the engine is unusable,
+  the same truthfulness fix 2.1.1 applied to the engine's `entity_source`.
+
+### Added
+
+- `JG_CP_GATEWAY_FAIL_OPEN` (default `false`) and
+  `JG_CP_ENGINE_ADMIN_TOKEN` settings; `control_plane/services/engine_bootstrap.py`.
+- `docs/GATEWAY.md`: "When the scan cannot run" and "Engine credentials are
+  provisioned automatically".
+
+### Tests
+
+- Six control-plane regressions: a refused scan is not reported as success;
+  an empty body is not a scan failure; the gateway raises `ScanUnavailable`
+  when it cannot scan; fail-open forwards only when explicitly chosen; a
+  healthy scan still forwards; `/health` degrades when the engine is unusable.
+
+### Verified under Compose
+
+Five containers up; engine `entity_source: postgres` with 133 entities
+seeded by the entrypoint; dashboard and entity portal serving; wrong password
+401 and correct password 200 with a session cookie; PAN, Aadhaar, payment
+card, email and both AWS key types detected and masked in `regex` mode with
+no model loaded; and the full gateway round trip against a recording upstream
+— provider saw only pseudonyms, caller read back real values; engine stopped
+→ HTTP 502 with nothing forwarded; engine restored → traffic flows again.
+
 ## [2.1.1] — 2026-12-22
 
 Found by running the whole stack from source and walking every API, rather

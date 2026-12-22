@@ -98,6 +98,43 @@ untouched. Set `JG_CP_GATEWAY_SCAN_REQUESTS=false` to go back to
 pool-only substitution if that engine call costs you more than the coverage
 is worth.
 
+### When the scan cannot run
+
+If the engine is down, unreachable, or rejects the control plane's
+credentials, the gateway **refuses the request with HTTP 502**. It does not
+forward it.
+
+That is deliberate, and it is a change in 2.1.2. Before it, a failed scan was
+logged at INFO and the request went upstream anyway with only the (usually
+empty) pool substituted — so a stock install, whose control plane had no
+engine credentials at all, answered `200 OK` while putting the caller's raw
+PII on the wire. Nothing in the response said protection had been skipped.
+
+A DLP gateway that fails open silently is indistinguishable from one that is
+working, right up until the breach review. So:
+
+- **Default (`JG_CP_GATEWAY_FAIL_OPEN=false`)** — refuse. The caller gets a
+  502 naming the cause, and `GET /health` reports `status: degraded` with
+  `engine_usable: false` and the engine's own error.
+- **`JG_CP_GATEWAY_FAIL_OPEN=true`** — forward anyway, with only the existing
+  pool substituted. Every such request logs a `WARNING`, and `/health`
+  reports `gateway_fail_open: true`. Choose this only if you would rather
+  keep answering than keep the data in.
+
+### Engine credentials are provisioned automatically
+
+The engine authenticates callers with an app key/secret pair minted by its
+own `POST /api/v1/apps/register`, which needs the admin token. Under Compose
+the control plane now registers itself **once** at startup using
+`JG_CP_ENGINE_ADMIN_TOKEN` (wired to your `JG_ADMIN_TOKEN`), and caches the
+minted pair at `/data/engine_app.json` in the `cpdata` volume, mode `0600`,
+so a restart reuses it rather than minting a new app each boot. The admin
+token is used for that one registration and never for data-plane calls.
+
+Set `JG_CP_ENGINE_APP_KEY` and `JG_CP_ENGINE_APP_SECRET` explicitly if you
+would rather issue the pair yourself; they take precedence and no
+registration happens.
+
 ## What the gateway cannot see
 
 This is the trade for installing nothing, and it is worth being explicit:

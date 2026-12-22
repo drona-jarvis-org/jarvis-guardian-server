@@ -24,7 +24,34 @@ from control_plane.core.config import settings
 
 
 def is_configured() -> bool:
+    """A URL is set. NOT that the engine answers, or accepts our credentials."""
     return bool(settings.engine_url)
+
+
+# What the last real call actually did. None = none attempted yet. A URL being
+# set says nothing about whether the credentials work, and /health reporting
+# "engine_configured: true" while every scan 401s is how an operator comes to
+# believe the gateway is protecting traffic that it is forwarding in clear.
+_last_error: str | None = None
+_last_ok: bool | None = None
+
+
+def last_status() -> dict:
+    """The engine's real state, for /health: did the last call to it work?"""
+    if not settings.engine_url:
+        return {"configured": False, "usable": False,
+                "detail": "JG_CP_ENGINE_URL is empty"}
+    if _last_ok is None:
+        return {"configured": True, "usable": None,
+                "detail": "no call attempted yet"}
+    if _last_ok:
+        return {"configured": True, "usable": True, "detail": "last call succeeded"}
+    return {"configured": True, "usable": False, "detail": _last_error or "unknown"}
+
+
+def _record(ok: bool, error: str = "") -> None:
+    global _last_ok, _last_error
+    _last_ok, _last_error = ok, (error or None)
 
 
 def _post(path: str, body: dict) -> dict:
@@ -39,15 +66,25 @@ def _post(path: str, body: dict) -> dict:
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=settings.engine_timeout) as resp:
-            return json.loads(resp.read().decode())
+            out = json.loads(resp.read().decode())
+        _record(True)
+        return out
     except urllib.error.HTTPError as e:
         try:
             detail = e.read().decode(errors="replace")[:500]
         except Exception:
             detail = str(e)
-        return {"ok": False, "error": f"detection engine HTTP {e.code}: {detail}"}
+        if e.code in (401, 403):
+            detail = (f"{detail} -- the engine rejected this service's "
+                      f"credentials; check JG_CP_ENGINE_APP_KEY / "
+                      f"JG_CP_ENGINE_APP_SECRET")
+        err = f"detection engine HTTP {e.code}: {detail}"
+        _record(False, err)
+        return {"ok": False, "error": err}
     except Exception as e:
-        return {"ok": False, "error": f"detection engine unreachable: {e}"}
+        err = f"detection engine unreachable: {e}"
+        _record(False, err)
+        return {"ok": False, "error": err}
 
 
 def sensitivity_scan(text: str) -> dict:

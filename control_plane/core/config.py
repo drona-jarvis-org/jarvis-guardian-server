@@ -26,7 +26,7 @@ class Settings(BaseSettings):
 
     # ── App ──────────────────────────────────────────────────────────────────
     app_name: str = "Jarvis Guardian"
-    app_version: str = "2.1.1"
+    app_version: str = "2.1.2"
 
     # Public origin of this server, as a browser reaches it. Used to build the
     # install one-liner and the device-login URL shown to users. Empty means
@@ -134,6 +134,19 @@ class Settings(BaseSettings):
     # URL here and you are covered" promises. It costs one engine call per
     # request; set false where that latency matters more than the coverage.
     gateway_scan_requests: bool = True
+    # What to do when that scan CANNOT run -- engine down, wrong credentials,
+    # a timeout. False (the default) refuses the request with 502. True
+    # forwards it with only the existing pool substituted, which on a machine
+    # with no agent means forwarding the raw PII.
+    #
+    # It defaults to closed because the alternative is the worst outcome this
+    # tier can produce: the caller is told 200 OK, the data is on the wire in
+    # clear, and nothing in the reply says protection was skipped. A DLP
+    # control that fails open silently is indistinguishable from one that is
+    # working, right up until the breach review. Operators who would rather
+    # keep answering than keep the data in are free to set this true, but it
+    # has to be a decision somebody made, not a default they inherited.
+    gateway_fail_open: bool = False
     gateway_connect_timeout: float = 10.0
     gateway_read_timeout: float = 300.0    # streaming replies run long
 
@@ -144,6 +157,15 @@ class Settings(BaseSettings):
     engine_url: str = ""
     engine_app_key: str = ""
     engine_app_secret: str = ""            # set via env only -- never commit
+    # Bootstrap only. When the pair above is empty, this service registers
+    # itself with the engine once to mint one (see services/engine_bootstrap).
+    # Without it a stock `docker compose up` has no engine credentials at all,
+    # every scan 401s, and the gateway has nothing to protect requests with.
+    # Never used for data-plane calls.
+    engine_admin_token: str = ""           # set via env only -- never commit
+    # Where the minted pair is cached, so a restart reuses it instead of
+    # minting a new app on every boot.
+    engine_credentials_path: str = "/data/engine_app.json"
     # 60s proved too tight once /guardian/inspect began running the credential
     # and PII chains concurrently against the same model endpoint: the scan
     # timed out and its verdict was lost. Sized for the slower chain under

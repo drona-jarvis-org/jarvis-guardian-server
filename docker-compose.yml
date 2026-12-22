@@ -38,6 +38,15 @@ services:
       JG_CP_ENGINE_URL: http://api:8600
       JG_CP_ENGINE_APP_KEY: ${JG_CP_ENGINE_APP_KEY:-}
       JG_CP_ENGINE_APP_SECRET: ${JG_CP_ENGINE_APP_SECRET:-}
+      # Bootstrap: with the pair above empty (the stock case), the control
+      # plane registers itself with the engine once to mint one, and caches it
+      # in the cpdata volume. Without this the engine rejects every scan and
+      # the gateway -- which refuses what it cannot scan -- refuses everything.
+      JG_CP_ENGINE_ADMIN_TOKEN: ${JG_ADMIN_TOKEN:?set JG_ADMIN_TOKEN in .env}
+      # Forward requests the engine could not scan? Default false: a DLP
+      # gateway that fails open silently puts data on the wire in clear while
+      # answering 200 OK.
+      JG_CP_GATEWAY_FAIL_OPEN: ${JG_CP_GATEWAY_FAIL_OPEN:-false}
       JG_CP_PUBLIC_BASE_URL: ${JG_CP_PUBLIC_BASE_URL:-}
       JG_CP_ADMIN_PASSWORD: ${JG_CP_ADMIN_PASSWORD:-}
       # Secure cookies need https. Set false ONLY for a local http trial --

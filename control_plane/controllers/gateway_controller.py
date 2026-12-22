@@ -33,6 +33,15 @@ _HOP_BY_HOP = {
 }
 
 
+class ScanUnavailable(RuntimeError):
+    """The request could not be scanned, so it must not be forwarded.
+
+    Raised only when gateway_fail_open is false (the default). The endpoint
+    turns it into a 502 that says what happened, because the one thing the
+    caller must never get is a 200 for a request that went upstream in clear.
+    """
+
+
 async def authenticate(api_key: str) -> dict | None:
     return await auth_service.validate_api_key(api_key)
 
@@ -59,8 +68,19 @@ async def prepare_body(user: dict, subpath: str, body: bytes) -> tuple[bytes, in
         # Scan this request before substituting. The pool only ever held what
         # an agent had already anonymised, so a caller with nothing installed
         # -- the entire point of the gateway -- got a pure passthrough.
-        if settings.gateway_scan_requests:
-            await _pool_this_request(user, body)
+        if settings.gateway_scan_requests and not await _pool_this_request(user, body):
+            # The scan did not run. Anything in this body that is not already
+            # pooled would go upstream in clear, so unless the operator has
+            # explicitly chosen availability over confidentiality, refuse.
+            if not settings.gateway_fail_open:
+                raise ScanUnavailable(
+                    "the detection engine could not scan this request, so it "
+                    "cannot be forwarded without risking unprotected data")
+            req_log.warning(
+                "gateway FAILING OPEN user=%s subpath=%s - request forwarded "
+                "with only the existing pool substituted; unscanned values "
+                "are on the wire in clear (JG_CP_GATEWAY_FAIL_OPEN=true)",
+                user["username"], subpath)
         forward = await pii_store.forward_map(user["user_id"])
         if forward:
             body, pii_hits = substitute_json_body(body, forward)
@@ -70,25 +90,32 @@ async def prepare_body(user: dict, subpath: str, body: bytes) -> tuple[bytes, in
     return body, mask_hits, pii_hits
 
 
-async def _pool_this_request(user: dict, body: bytes) -> None:
+async def _pool_this_request(user: dict, body: bytes) -> bool:
     """Run the request's own strings through the anonymiser so its PII is in
     the pool before substitution, and so the reply can be reversed.
 
-    Best-effort by design. A scanner outage must not take the gateway down
-    with it: the request still goes upstream, and the values this pass would
-    have caught are simply not substituted -- which is what happened on every
-    request before this existed. It is logged rather than raised, because a
-    silent downgrade is the failure this whole tier exists to prevent.
+    Returns True only if the scan actually ran. anonymize_chunks does NOT
+    raise when the engine refuses it -- it logs, returns the chunk unchanged,
+    and reports backend_ok=False, with a docstring telling the caller to check
+    that flag. Catching exceptions alone therefore reported success for every
+    engine outage and every bad credential, and the gateway forwarded the raw
+    body believing it had been scanned. Check the flag.
     """
     chunks = collect_strings(body)
     if not chunks:
-        return
+        return True                     # nothing to scan is not a failure
     try:
-        await pii_service.anonymize_chunks(user, chunks, "gateway", None)
-    except Exception as exc:                        # noqa: BLE001 - see above
-        req_log.warning("gateway scan failed user=%s (%s) - forwarding with "
-                        "only the existing pool substituted",
-                        user["username"], exc)
+        result = await pii_service.anonymize_chunks(user, chunks, "gateway", None)
+    except Exception as exc:                        # noqa: BLE001 - see below
+        req_log.warning("gateway scan failed user=%s (%s)", user["username"], exc)
+        return False
+    if not result.get("backend_ok", False):
+        req_log.warning(
+            "gateway scan did not run user=%s - the detection engine rejected "
+            "or could not serve the request (check JG_CP_ENGINE_URL and the "
+            "JG_CP_ENGINE_APP_KEY/SECRET pair)", user["username"])
+        return False
+    return True
 
 
 async def reverse_pii_map(user: dict) -> dict[str, str]:
