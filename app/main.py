@@ -37,7 +37,10 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="Jarvis Guard Server",
         description="PII / PCI / sensitivity detection, masking, and anonymisation",
-        version="0.1.0",
+        # Keep this in step with the control plane's app_version. It is what
+        # /openapi.json advertises, so a client generated against this engine
+        # was being told it had pinned 0.1.0 of a 2.x service.
+        version="2.1.1",
         lifespan=lifespan,
     )
     app.include_router(api_router)

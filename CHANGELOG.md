@@ -63,6 +63,12 @@ than by reading it. The walkthrough is in `docs/VALIDATION.md`.
 - `entity_source` truthfulness, including a DSN nothing can answer.
 - Failed login and unauthenticated `/auth/me` assert 401 and no cookie.
 
+### Changed
+
+- The engine's OpenAPI document reported `version: 0.1.0`. It now reports
+  `2.1.1`, in step with the control plane, so a client generated from the
+  spec is not told it pinned 0.1.0 of a 2.x service.
+
 ## [2.1.0] — 2026-12-22
 
 Adds the tier the agents actually talk to. 2.0.0 published the detection
