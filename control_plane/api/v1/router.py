@@ -6,6 +6,7 @@ from fastapi import APIRouter
 from control_plane.api.v1.endpoints import (
     audit,
     auth,
+    entities,
     gateway,
     guardian,
     install,
@@ -23,3 +24,4 @@ api_router.include_router(install.router)
 api_router.include_router(users.router)
 api_router.include_router(audit.router)
 api_router.include_router(gateway.router)
+api_router.include_router(entities.router)

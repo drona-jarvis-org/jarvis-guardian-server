@@ -45,9 +45,14 @@ docker compose up -d
 
 | Service | URL | What it is |
 |---|---|---|
-| API | http://localhost:8600 | detection endpoints, OpenAPI at `/docs` |
-| Portal | http://localhost:8601 | browse and edit entity definitions |
-| Health | http://localhost:8600/health | mode, layers, entity count |
+| Entities | http://localhost:8610/entities | browse and edit entity definitions |
+| Health | http://localhost:8610/health | version, engine reachability |
+
+Under Compose the detection engine is **not published**. The control plane
+reaches it at `http://api:8600` inside the network; nothing else needs to,
+and publishing a service that holds the detection pipeline and the entity
+store is surface for no benefit. To poke at it directly while debugging,
+uncomment its `ports:` line in `docker-compose.yml`.
 
 The **first** start downloads the spaCy model (~587 MB) before the API serves
 traffic, so the container is unhealthy for a few minutes. That is expected;
@@ -325,7 +330,7 @@ entity.
 |---|---|
 | `503 administrative endpoints are disabled` | `JG_ADMIN_TOKEN` is not set. |
 | Portal shows "Enter the admin token" | Expected before a token is entered. |
-| Portal cannot reach the API | `JG_CORS_ORIGINS` does not include the portal's origin, or `PORTAL_API_URL` is wrong. It is the **browser's** view of the API, not the container's. |
+| Entity editor shows no definitions | The control plane has no working engine credential yet. `GET /health` on 8610 reports `engine_usable` and the engine's own error; the supervisor retries every few seconds, so this usually clears itself while the engine finishes starting. |
 | API unhealthy for minutes on first start | The spaCy download. Watch with `docker compose logs -f api`. |
 | Scan returns nothing | Run `app.cli check`. Usually `llm` mode with no provider, or an empty entity store. |
 | `UnicodeEncodeError` while seeding | Postgres created as `SQL_ASCII`. Entity definitions contain Arabic and Devanagari. Recreate with `--encoding=UTF8`. |

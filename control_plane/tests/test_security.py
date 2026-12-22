@@ -22,7 +22,12 @@ from control_plane.api.deps import (
     require_api_key_or_session,
 )
 
-GUARDS = {require_admin, require_api_key, require_api_key_or_session, current_user}
+# The entity proxy's own session guard: it 401s rather than returning None,
+# so a route carrying it cannot be reached unauthenticated.
+from control_plane.api.v1.endpoints.entities import _session as entity_session
+
+GUARDS = {require_admin, require_api_key, require_api_key_or_session, current_user,
+          entity_session}
 
 # Routes that are reachable without credentials, each for a stated reason.
 # Anything not on this list must carry an auth dependency — see
@@ -31,7 +36,7 @@ PUBLIC = {
     # Static/docs/infra
     "/health", "/static", "/openapi.json", "/docs", "/redoc", "/docs/oauth2-redirect",
     # Pages that redirect to /login themselves when there is no session
-    "/", "/login", "/activate", "/pii-playground",
+    "/", "/login", "/activate", "/pii-playground", "/entities",
     # Credential-issuing endpoints: they ARE the way in, and are throttled
     "/api/v1/auth/login", "/api/v1/auth/token", "/api/v1/auth/logout",
     "/api/v1/auth/me", "/api/v1/auth/change-password",

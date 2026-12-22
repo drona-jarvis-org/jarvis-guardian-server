@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Jarvis Guardian — Management</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="/static/css/entities.css">
 </head>
 <body>
 
@@ -20,7 +20,8 @@
   </nav>
   <div class="auth">
     <span id="mode-pill" class="pill pill--muted" title="Detection mode">…</span>
-    <button id="auth-btn" class="btn btn--ghost">Admin access</button>
+    <span id="who" class="pill pill--muted" title="Signed in as">…</span>
+    <a href="/" class="btn btn--ghost">Dashboard</a>
   </div>
 </header>
 
@@ -57,11 +58,7 @@
     <div class="panel">
       <h2>Scan console</h2>
       <p class="muted">Run text through the live pipeline, exactly as an API caller would.
-         Requires an app key &mdash; mint one with the CLI or the admin API.</p>
-      <div class="field-row">
-        <label>App key <input id="scan-key" type="text" autocomplete="off" spellcheck="false"></label>
-        <label>App secret <input id="scan-secret" type="password" autocomplete="off"></label>
-      </div>
+         Runs through this server, using its own engine credentials.</p>
       <label class="block">Text to scan
         <textarea id="scan-text" rows="9" spellcheck="false"
                   placeholder="Paste a document here…"></textarea></label>
@@ -96,7 +93,7 @@
 
     <div class="drawer__body">
       <div id="d-readonly-note" class="note note--warn" hidden>
-        Read-only &mdash; enter the admin token to edit.
+        Read-only &mdash; an admin account can edit this.
       </div>
 
       <label class="block">Definition
@@ -177,23 +174,6 @@
   </aside>
 </div>
 
-<!-- ── Admin token dialog ─────────────────────────────────────────────── -->
-<div id="auth-modal" class="drawer" hidden>
-  <div class="drawer__scrim" data-close-auth></div>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="a-title">
-    <h2 id="a-title">Admin access</h2>
-    <p class="muted">The admin token authorises changes to what a scan looks for.
-       It is held in this tab only and is cleared when the tab closes.</p>
-    <label class="block">Token
-      <input id="a-token" type="password" autocomplete="off"></label>
-    <div class="actions">
-      <button id="a-clear" class="btn btn--ghost">Clear</button>
-      <span class="spacer"></span>
-      <button id="a-save" class="btn btn--primary">Use token</button>
-    </div>
-  </div>
-</div>
-
-<script src="app.js"></script>
+<script src="/static/js/entities.js"></script>
 </body>
 </html>

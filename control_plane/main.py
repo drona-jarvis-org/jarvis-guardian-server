@@ -54,16 +54,23 @@ _CSP = (
 async def lifespan(app: FastAPI):
     setup_logging()
     await init_db()
-    # Before serving: make sure we can actually talk to the detection engine.
-    # Blocking HTTP, but this runs once at startup with no requests in flight,
-    # and starting without it means the gateway refuses everything.
+    # Keep working engine credentials, in the background. NOT inline: compose
+    # waits only for the engine to have started, not to be listening, so a
+    # single attempt here reliably hit "connection refused" and never tried
+    # again -- leaving the gateway unable to scan until someone restarted
+    # this container. The supervisor retries until it works and re-registers
+    # if the engine ever stops accepting the pair.
     import asyncio
+    import contextlib
 
     from control_plane.services import engine_bootstrap
-    await asyncio.to_thread(engine_bootstrap.ensure_credentials)
+    creds = asyncio.create_task(engine_bootstrap.supervise())
     try:
         yield
     finally:
+        creds.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await creds
         # Close what was opened, so a reload or a shutdown does not leave
         # Postgres connections pinned until they time out server-side.
         from control_plane.services import cache
@@ -115,6 +122,19 @@ def create_app() -> FastAPI:
         if not await current_user(request):
             return RedirectResponse("/login", status_code=302)
         return HTMLResponse(_page("index.html"))
+
+    @app.get("/entities", response_class=HTMLResponse)
+    async def entities_page(request: Request):
+        """Entity definitions — what the scanner looks for, and the regexes
+        behind it. Session-gated like the dashboard; the page itself is
+        read-only unless the signed-in account is an admin.
+
+        This used to be a separate container on its own port, calling the
+        detection engine straight from the browser with the engine's admin
+        token pasted in by hand. It is a page here now."""
+        if not await current_user(request):
+            return RedirectResponse("/login?next=/entities", status_code=302)
+        return HTMLResponse(_page("entities.html"))
 
     @app.get("/pii-playground", response_class=HTMLResponse)
     async def pii_playground_page(request: Request):

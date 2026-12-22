@@ -2,13 +2,15 @@
 #
 #   docker compose up -d
 #
-# Five services:
-#   control-plane  what the agents and the security owner talk to: policy,
-#                  audit dashboard, URL guard, masking gateway, agent install
+# Four services, and only ONE of them is published:
+#   control-plane  :8610 — the whole UI and API surface: dashboard, entity
+#                  editor, policy, audit, URL guard, masking gateway, install
 #   api            the detection engine — regex, validators, NER, LLM layers
 #   postgres       entity definitions, audit trail, users, whitelist
 #   redis          anonymisation pools, gateway mask literals, login throttle
-#   portal         entity-definition editor for the engine
+#
+# api, postgres and redis are reachable only from inside this network. One
+# port, one login, no credentials in a browser.
 #
 # Every setting is read from .env — copy .env.example and edit that; nothing
 # here needs changing for a normal deployment.
@@ -84,10 +86,19 @@ services:
       JG_DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-guardian}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-guardian}
       JG_REDIS_URL: redis://redis:6379/0
       JG_MODE: ${JG_MODE:-local}
-      # The portal calls this API from the browser, so its origin must be
-      # allowed explicitly. Closed otherwise -- see app/main.py.
-      JG_CORS_ORIGINS: ${PORTAL_ORIGIN:-http://localhost:8601}
-    ports: ["${JG_PORT:-8600}:8600"]
+      # Closed. Nothing calls this engine from a browser any more -- the
+      # entity editor is a page on the control plane, which calls the engine
+      # server-side. Set JG_CORS_ORIGINS only if you publish the engine
+      # yourself and something in a browser genuinely needs it.
+      JG_CORS_ORIGINS: ${JG_CORS_ORIGINS:-}
+    # Deliberately NOT published. The control plane reaches the engine at
+    # http://api:8600 inside this network, and nothing else should reach it
+    # at all -- it holds the detection pipeline and the entity store. The
+    # entity portal used to force it open because it called the engine from
+    # the browser; it is a page on the control plane now.
+    # Uncomment only to debug the engine directly:
+    #   ports: ["${JG_PORT:-8600}:8600"]
+    expose: ["8600"]
     volumes:
       # Model weights, downloaded once and kept across image upgrades.
       - models:/models
@@ -95,6 +106,10 @@ services:
       # no rebuild. Read-only because the running service must never be able
       # to rewrite the file its own definitions are audited against.
       - ./config:/app/config:ro
+      # The app-credential registry (db/app.json). On a volume because it is
+      # NOT in Postgres: recreate this container without it and every issued
+      # app credential is silently invalidated, including the control plane's.
+      - appdb:/app/db
     depends_on:
       postgres: { condition: service_healthy }
       redis:    { condition: service_healthy }
@@ -145,19 +160,8 @@ services:
       timeout: 5s
       retries: 10
 
-  portal:
-    build: { context: ./portal, dockerfile: Dockerfile }
-    image: ghcr.io/drona-jarvis-org/jarvis-guardian-portal:${JG_VERSION:-latest}
-    restart: unless-stopped
-    environment:
-      # Browser-side URL, so it must be reachable from the user's machine,
-      # not from inside the compose network.
-      PORTAL_API_URL: ${PORTAL_API_URL:-http://localhost:8600}
-    ports: ["${PORTAL_PORT:-8601}:80"]
-    depends_on:
-      api: { condition: service_started }
-
 volumes:
   pgdata:
   models:
   cpdata:
+  appdb:

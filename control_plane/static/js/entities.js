@@ -8,14 +8,16 @@
 
 // ── state ────────────────────────────────────────────────────────────────
 const S = {
-  api: '',
+  // Same origin as the dashboard. This page used to call the detection
+  // engine directly, which meant publishing the engine and asking a human to
+  // paste its admin token into a browser. Now every call goes to this server
+  // over the ordinary session cookie, and the engine credentials stay on the
+  // server where they belong.
+  api: '/api/v1/entities',
   entities: [],
   current: null,      // the entity open in the drawer
-  // The admin token lives in sessionStorage, not localStorage: it authorises
-  // changing what a scan looks for, and it should not outlive the tab. It is
-  // also kept out of the URL so it cannot reach browser history or a referrer.
-  get token() { return sessionStorage.getItem('jg_admin') || ''; },
-  set token(v) { v ? sessionStorage.setItem('jg_admin', v) : sessionStorage.removeItem('jg_admin'); },
+  user: null,         // {username, role} — decides what is editable
+  get canEdit() { return this.user && this.user.role === 'admin'; },
 };
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -35,22 +37,23 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
 async function api(path, { method = 'GET', body, admin = false, headers = {} } = {}) {
   const h = { ...headers };
   if (body) h['Content-Type'] = 'application/json';
-  // Send the token whenever there is one. Reading a definition accepts either
-  // the admin token or an app pair, and the portal holds the former; `admin`
-  // only marks the calls that REQUIRE it, so the failure is a clear message
-  // here rather than a bare 401 from the server.
-  if (S.token) h['X-Admin-Token'] = S.token;
-  if (admin && !S.token) {
-    throw new Error('No admin token set. Use "Admin access" to enter one.');
+  if (admin && !S.canEdit) {
+    throw new Error('Your account cannot change entity definitions. '
+      + 'An administrator can.');
   }
   let res;
   try {
     res = await fetch(S.api + path, {
       method, headers: h, body: body ? JSON.stringify(body) : undefined,
+      credentials: 'same-origin',   // the dashboard session is the credential
     });
   } catch (e) {
-    throw new Error(`Cannot reach the API at ${S.api || 'this origin'}. `
-      + 'Is it running, and does it allow requests from this origin?');
+    throw new Error('Cannot reach the server. Is it still running?');
+  }
+  if (res.status === 401) {
+    // The session expired while the tab was open.
+    window.location = '/login?next=/entities';
+    return null;
   }
   if (res.status === 204) return null;
   const text = await res.text();
@@ -97,14 +100,14 @@ async function loadEntities() {
   const body = $('#entity-body');
   const empty = $('#entity-empty');
   try {
-    S.entities = await api('/api/v1/entities?' + p);
+    S.entities = await api('?' + p);
   } catch (e) {
     body.innerHTML = '';
     empty.hidden = false;
-    // A 401 on the very first load almost always means no credentials have
-    // been entered yet, which is a setup step rather than an error.
-    empty.textContent = /X-App-Key|X-Admin-Token|401/i.test(e.message)
-      ? 'Enter the admin token (top right) to load entity definitions.'
+    // The session already got us here, so a refusal now is about the
+    // account's role, not about missing credentials.
+    empty.textContent = /403|permission|administrator/i.test(e.message)
+      ? 'Your account cannot view entity definitions.'
       : e.message;
     $('#count').textContent = '';
     return;
@@ -155,7 +158,7 @@ function buildFilters() {
 
 // ── drawer ───────────────────────────────────────────────────────────────
 async function openEntity(slug) {
-  const d = await api('/api/v1/entities/' + encodeURIComponent(slug));
+  const d = await api('/' + encodeURIComponent(slug));
   S.current = d;
   $('#d-title').textContent = d.entity_name;
   $('#d-slug').textContent = d.slug;
@@ -183,7 +186,7 @@ async function loadRevisions(slug) {
   const box = $('#d-revisions');
   box.textContent = '…';
   try {
-    const revs = await api(`/api/v1/entities/${encodeURIComponent(slug)}/revisions?limit=25`);
+    const revs = await api(`/${encodeURIComponent(slug)}/revisions?limit=25`);
     if (!revs.length) {
       box.textContent = 'No changes since this entity was seeded.';
       return;
@@ -224,7 +227,7 @@ async function saveEntity() {
   btn.disabled = true;
   setStatus(st, 'Saving…');
   try {
-    await api('/api/v1/entities/' + encodeURIComponent(S.current.slug),
+    await api('/' + encodeURIComponent(S.current.slug),
       { method: 'PATCH', body: patch, admin: true });
     setStatus(st, 'Saved — the pipeline picked this up immediately.', 'ok');
     loadRevisions(S.current.slug);
@@ -241,7 +244,7 @@ async function resetEntity() {
     + 'Your edits to it are kept in the change history.');
   if (!ok) return;
   try {
-    await api(`/api/v1/entities/${encodeURIComponent(S.current.slug)}/reset`,
+    await api(`/${encodeURIComponent(S.current.slug)}/reset`,
       { method: 'POST', admin: true });
     await openEntity(S.current.slug);
     setStatus($('#d-status'), 'Restored to the shipped definition.', 'ok');
@@ -257,7 +260,7 @@ async function testPattern() {
   out.innerHTML = '';
   setStatus(st, 'Running…');
   try {
-    const r = await api('/api/v1/entities/test-pattern', {
+    const r = await api('/test-pattern', {
       method: 'POST',
       admin: true,
       body: {
@@ -294,13 +297,9 @@ async function runScan() {
   out.innerHTML = '';
   setStatus(st, 'Scanning…');
   try {
-    const r = await api('/api/v1/entities/scan', {
+    const r = await api('/scan', {
       method: 'POST',
       body: { text: $('#scan-text').value },
-      headers: {
-        'X-App-Key': $('#scan-key').value,
-        'X-App-Secret': $('#scan-secret').value,
-      },
     });
     const ents = r.entities || r.results || [];
     if (!ents.length) {
@@ -327,7 +326,7 @@ async function runScan() {
 async function loadStatus() {
   const dl = $('#status-list');
   try {
-    const h = await api('/health');
+    const h = await api('/engine-health');
     const rows = Object.entries(h).filter(([, v]) => typeof v !== 'object');
     dl.innerHTML = rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')
       || '<dt>status</dt><dd>reachable</dd>';
@@ -346,12 +345,15 @@ async function loadStatus() {
 
 // ── auth ─────────────────────────────────────────────────────────────────
 function applyAuthState() {
-  const has = !!S.token;
-  const btn = $('#auth-btn');
-  btn.textContent = has ? 'Admin: on' : 'Admin access';
-  btn.className = has ? 'btn btn--primary' : 'btn btn--ghost';
-  // Read-only without a token: the fields are disabled rather than hidden, so
-  // an operator can still read exactly what a definition says.
+  const has = S.canEdit;
+  const who = $('#who');
+  if (who) {
+    who.textContent = S.user
+      ? `${S.user.username}${has ? ' · admin' : ''}`
+      : 'not signed in';
+  }
+  // Read-only for non-admins: the fields are disabled rather than hidden, so
+  // anyone signed in can still read exactly what a definition says.
   $('#d-readonly-note').hidden = has;
   ['#d-description', '#d-regex', '#d-validator', '#d-risk', '#d-category',
     '#d-jurisdictions', '#d-regulations', '#d-context', '#d-enabled',
@@ -389,51 +391,24 @@ function wire() {
   $('#t-run').addEventListener('click', testPattern);
   $('#scan-run').addEventListener('click', runScan);
 
-  $('#auth-btn').addEventListener('click', () => {
-    $('#a-token').value = S.token;
-    $('#auth-modal').hidden = false;
-    $('#a-token').focus();
-  });
-  $$('[data-close-auth]').forEach((b) => b.addEventListener('click', () => {
-    $('#auth-modal').hidden = true;
-  }));
-  $('#a-save').addEventListener('click', async () => {
-    S.token = $('#a-token').value.trim();
-    $('#auth-modal').hidden = true;
-    applyAuthState();
-    // The list is very likely empty right now -- without credentials the
-    // first load returned 401 -- so reload it rather than leaving the
-    // operator looking at an empty table they just earned the right to see.
-    await loadEntities();
-    buildFilters();
-    loadStatus();
-  });
-  $('#a-clear').addEventListener('click', async () => {
-    S.token = '';
-    $('#a-token').value = '';
-    $('#auth-modal').hidden = true;
-    applyAuthState();
-    await loadEntities();
-  });
-
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if (!$('#auth-modal').hidden) $('#auth-modal').hidden = true;
-    else if (!$('#drawer').hidden) closeDrawer();
+    if (!$('#drawer').hidden) closeDrawer();
   });
 }
 
 // ── boot ─────────────────────────────────────────────────────────────────
 (async function boot() {
-  // config.json is written by the container entrypoint, so one image serves
-  // every environment. Falling back to the serving origin keeps the page
-  // usable when something else hosts it during development.
+  // Who is signed in decides what is editable. No configured API base any
+  // more: this page is served by the same server it calls.
   try {
-    const res = await fetch('config.json', { cache: 'no-store' });
-    const cfg = await res.json();
-    S.api = (cfg.apiUrl || '').replace(/\/$/, '');
+    const res = await fetch('/api/v1/auth/me', { credentials: 'same-origin' });
+    if (res.status === 401) { window.location = '/login?next=/entities'; return; }
+    const me = await res.json();
+    if (!me.authenticated) { window.location = '/login?next=/entities'; return; }
+    S.user = { username: me.username, role: me.role };
   } catch {
-    S.api = '';
+    S.user = null;
   }
 
   wire();

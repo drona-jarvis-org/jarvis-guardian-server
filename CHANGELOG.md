@@ -4,6 +4,72 @@ All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] — 2026-12-22
+
+One port. The entity portal is a page on the control plane now, and the
+detection engine is no longer published at all.
+
+### Changed
+
+- **The entity portal moved into the control plane** at
+  `http://localhost:8610/entities`. It was a separate nginx container on
+  port 8601 serving 56 KB of static files, and it called the detection
+  engine **directly from the browser**. Two things followed from that, and
+  both are now gone:
+
+  * The engine had to be published so a browser could reach it. It is not
+    published any more — the control plane reaches it inside the Compose
+    network, and nothing else needs to. `JG_CORS_ORIGINS` closes by default
+    as a result.
+  * Editing a definition required pasting the engine's **admin token** — the
+    credential that mints app keys — into a web page, where it sat in
+    `sessionStorage` and travelled over plain HTTP in the stock setup. The
+    page now authenticates with the ordinary dashboard session. Reading a
+    definition needs a session; changing one needs the **admin role**; the
+    engine credentials never leave the server.
+
+- **Compose publishes exactly one port.** Four services instead of five, and
+  `api`, `postgres` and `redis` are all internal. One port, one login, no
+  credentials in a browser.
+
+### Fixed
+
+- **The engine's app registry is now on a volume.** It lives in a file
+  (`db/app.json`), not Postgres, so recreating that container silently
+  invalidated every credential it had ever issued — including the control
+  plane's. The control plane would then hold a cached pair the engine no
+  longer knew, 401 forever, and (since 2.1.2 refuses what it cannot scan)
+  leave the gateway bricked with no way out.
+- **Engine credentials are acquired by a supervisor, not a single attempt at
+  boot.** Compose waits only for the engine to have *started*, not to be
+  listening, so the one-shot registration added in 2.1.2 reliably hit
+  "connection refused" and never retried. It now retries until it succeeds
+  and re-registers if the engine ever stops accepting the pair. A credential
+  you configured yourself is never overwritten.
+- The engine image creates `/app/db` owned by the service user, so the new
+  volume does not mount root-owned and make registration fail with
+  `PermissionError`.
+
+### Tests
+
+- The entity page redirects to login without a session; its proxy routes
+  401 without one; writes require the admin role; the shipped JS and HTML
+  contain no `X-Admin-Token`, `X-App-Secret` or `jg_admin`; the write proxy
+  speaks PATCH (a route-existence check does not catch a wrong method — it
+  surfaces as a 405 from the engine after the operator types their edit);
+  an operator-supplied credential is never replaced; a rejected one is.
+
+### Verified under Compose
+
+Fresh `down -v` and `up` on a clean host: four containers, only 8610 open,
+8600 and 8601 both closed. Credentials acquired by the supervisor in ~5s.
+Signed in, listed 133 definitions, read one, ran the pattern tester, ran the
+scan console, and **edited a definition through the browser session alone** —
+persisted, with an audit revision. A viewer account reads definitions but
+gets 403 on both edit and pattern test, and the definition was unchanged
+after. Gateway round trip still correct: provider saw only pseudonyms, caller
+read back real values.
+
 ## [2.1.2] — 2026-12-22
 
 Found by running the stack as containers under `docker compose` for the first

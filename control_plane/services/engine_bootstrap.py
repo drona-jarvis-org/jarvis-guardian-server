@@ -22,6 +22,7 @@ stores app names uniquely and would otherwise accumulate one per restart.
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
@@ -110,25 +111,102 @@ def _register_unique() -> dict | None:
         return None
 
 
+async def supervise(first_delay: float = 2.0, retry: float = 5.0,
+                    settled: float = 60.0) -> None:
+    """Keep this service in possession of working engine credentials.
+
+    Runs for the life of the process, because every way this can fail is a
+    way it can also recover:
+
+      * At startup the engine is usually NOT up yet -- compose waits only for
+        `service_started`, and the engine spends its first seconds loading
+        detection layers. A single attempt at boot reliably hit "connection
+        refused" and then never tried again, leaving the gateway unable to
+        scan anything until someone restarted this container.
+      * The engine's app registry is a file, not a database. If that
+        container is recreated without its volume, every issued credential
+        stops working while our cached copy still looks valid.
+
+    So: retry quickly until it works, then check periodically and
+    re-register if the pair is ever rejected. Never raises -- this runs
+    unattended and must not take the service down with it.
+    """
+    delay = first_delay
+    while True:
+        await asyncio.sleep(delay)
+        try:
+            ok = await asyncio.to_thread(ensure_credentials)
+        except Exception as exc:                            # noqa: BLE001
+            req_log.warning("engine credential check failed: %s", exc)
+            ok = False
+        delay = settled if ok else retry
+
+
+def _credentials_work() -> bool:
+    """Ask the engine whether it still accepts the pair we hold.
+
+    A cheap authenticated read. Anything other than a flat rejection counts
+    as working -- a slow or briefly unavailable engine is not a reason to
+    discard a good credential and mint a duplicate app on every restart.
+    """
+    from control_plane.services import guard_client
+    status, _, _ = guard_client.request("GET", "/api/v1/entities?limit=1")
+    return status not in (401, 403)
+
+
+# Set once, on the first call: did the OPERATOR configure the pair? If so it
+# is theirs, and this module must never overwrite or re-mint it.
+_operator_supplied: bool | None = None
+
+
 def ensure_credentials() -> bool:
-    """Populate settings.engine_app_key/secret. True if usable ones are set.
+    """Make sure settings.engine_app_key/secret are set AND accepted.
 
     Order: what the operator set explicitly, then a previously cached pair,
     then a freshly minted one. Never raises -- a control plane that cannot
     reach the engine must still start, so the dashboard and the audit trail
     stay available and /health can say what is wrong.
+
+    Safe to call repeatedly: that is how the supervisor both waits for an
+    engine that has not finished starting and recovers from a credential the
+    engine has stopped accepting.
     """
-    if settings.engine_app_key and settings.engine_app_secret:
-        return True
+    global _operator_supplied
+    if _operator_supplied is None:
+        _operator_supplied = bool(settings.engine_app_key
+                                  and settings.engine_app_secret)
+
     if not settings.engine_url:
         return False
+    if _operator_supplied:
+        # Their credential, their problem if it stops working: say so rather
+        # than silently minting a second one behind their back.
+        if _credentials_work():
+            return True
+        req_log.error("the engine is rejecting the configured "
+                      "JG_CP_ENGINE_APP_KEY/SECRET")
+        return False
+
+    if settings.engine_app_key and settings.engine_app_secret:
+        if _credentials_work():
+            return True
+        # Held a pair, and the engine no longer takes it. The engine keeps
+        # its app registry in a file rather than the database; recreate that
+        # container without its volume and every issued credential dies while
+        # our copy still looks valid. Drop it and mint another.
+        req_log.warning("engine credentials are no longer accepted (its app "
+                        "registry was probably reset) - registering again")
+        settings.engine_app_key = settings.engine_app_secret = ""
 
     cached = _load_cached()
     if cached:
         settings.engine_app_key = cached["app_key"]
         settings.engine_app_secret = cached["app_secret"]
-        req_log.info("using cached detection-engine credentials")
-        return True
+        if _credentials_work():
+            req_log.info("using cached detection-engine credentials")
+            return True
+        req_log.warning("cached engine credentials are stale - registering again")
+        settings.engine_app_key = settings.engine_app_secret = ""
 
     if not settings.engine_admin_token:
         req_log.error(

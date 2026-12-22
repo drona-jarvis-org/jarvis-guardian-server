@@ -29,7 +29,7 @@ Things that are in scope, and that this project treats as security bugs:
 - Scanned content reaching a log, an error response, or a third party when
   the configuration says it should not.
 - Injection of any kind, including a stored definition or pattern that
-  executes in the portal.
+  executes in the entity editor.
 - A regex that can be made to hang the service (catastrophic backtracking) via
   text an attacker controls.
 
@@ -45,7 +45,8 @@ them as ordinary issues with a test case.
 | `JG_ADMIN_TOKEN` | Set it to something long and random. Unset, administrative routes are disabled; set weakly, they are guessable. |
 | `JG_LLM_LOG_RAW` | Keep `false`. It writes full LLM prompts and responses — the scanned content — to disk. |
 | `JG_PIPELINE_TRACE_VALUES` | Keep `false`. It writes the detected values themselves. |
-| `JG_CORS_ORIGINS` | Name the portal's origin. Never `*`. |
+| `JG_CORS_ORIGINS` | Leave empty. Nothing calls the engine from a browser; the entity editor is a page on the control plane. Never `*`. |
+| Detection engine | Do not publish 8600. Under Compose it is reachable only inside the network, which is what you want: it holds the pipeline and the entity store. |
 | Postgres | Do not publish 5432 to the host. It holds your definitions and their audit trail. |
 | Mode | `local` or `regex` if scanned text must not leave the host. |
 | Redis | Left non-persistent on purpose; the anonymisation pool maps real values to surrogates. Do not enable persistence without deciding that deliberately. |

@@ -6,7 +6,7 @@ images because they have almost nothing in common.
 ```
    IDE hooks ─┐
    gateway  ──┼─→  control plane  ──→  detection engine  ──→  Postgres
-   your code ─┘      :8610                 :8600                 Redis
+   your code ─┘      :8610                 internal              Redis
 ```
 
 | | control plane | detection engine |

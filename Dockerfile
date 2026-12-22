@@ -71,7 +71,7 @@ COPY . /app
 # Run as a non-root user. A process whose whole job is reading other people's
 # sensitive documents is exactly the one that should not be root.
 RUN useradd --system --uid 10001 --home /app guardian \
- && mkdir -p /models /app/logs \
+ && mkdir -p /models /app/logs /app/db \
  && chown -R guardian:guardian /app /models
 USER guardian
 

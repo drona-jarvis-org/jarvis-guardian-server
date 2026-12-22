@@ -16,6 +16,7 @@ a handler stalls the worker for all of it.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import urllib.error
 import urllib.request
@@ -85,6 +86,61 @@ def _post(path: str, body: dict) -> dict:
         err = f"detection engine unreachable: {e}"
         _record(False, err)
         return {"ok": False, "error": err}
+
+
+def request(method: str, path: str, body: dict | None = None,
+            admin: bool = False) -> tuple[int, dict | None, str]:
+    """Generic proxied call to the engine. Returns (status, json, error).
+
+    This exists so the entity portal can run inside the control plane instead
+    of in the browser. The portal used to call the engine directly, which
+    meant the engine had to be published to the internet AND the operator had
+    to paste the engine's admin token -- the credential that mints app keys --
+    into a web page. Now the browser talks only to the control plane, over its
+    own session, and the credentials stay on this side.
+
+    `admin=True` uses the engine admin token, which the engine requires for
+    writes to entity definitions. Callers must gate those routes on the
+    control plane's own admin role first.
+    """
+    if not settings.engine_url:
+        return 503, None, "detection engine not configured (JG_CP_ENGINE_URL is empty)"
+    url = f"{settings.engine_url.rstrip('/')}{path}"
+    headers = {}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    if admin:
+        if not settings.engine_admin_token:
+            return 503, None, ("this server holds no engine admin token, so it "
+                               "cannot change entity definitions. Set "
+                               "JG_CP_ENGINE_ADMIN_TOKEN.")
+        headers["X-Admin-Token"] = settings.engine_admin_token
+    else:
+        if settings.engine_app_key:
+            headers["X-App-Key"] = settings.engine_app_key
+        if settings.engine_app_secret:
+            headers["X-App-Secret"] = settings.engine_app_secret
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=settings.engine_timeout) as resp:
+            raw = resp.read().decode()
+            _record(True)
+            return resp.status, (json.loads(raw) if raw else None), ""
+    except urllib.error.HTTPError as e:
+        try:
+            raw = e.read().decode(errors="replace")
+        except Exception:                                   # noqa: BLE001
+            raw = ""
+        parsed = None
+        with contextlib.suppress(Exception):
+            parsed = json.loads(raw)
+        detail = (parsed or {}).get("detail") if isinstance(parsed, dict) else None
+        _record(False, f"detection engine HTTP {e.code}: {raw[:300]}")
+        return e.code, parsed, (detail or raw[:300] or str(e))
+    except Exception as e:                                  # noqa: BLE001
+        _record(False, f"detection engine unreachable: {e}")
+        return 502, None, f"detection engine unreachable: {e}"
 
 
 def sensitivity_scan(text: str) -> dict:

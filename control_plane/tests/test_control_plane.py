@@ -1023,3 +1023,129 @@ def test_health_is_degraded_when_the_engine_is_unusable(monkeypatch):
     assert body["status"] == "degraded"
     assert body["engine_usable"] is False
     assert any("not usable" in d for d in body["degraded"])
+
+
+# ── The entity portal moved into this service ───────────────────────────────
+# It used to be its own nginx container on its own port, calling the detection
+# engine straight from the browser with the engine's ADMIN TOKEN pasted into
+# a web page. These pin the properties that made that worth changing.
+
+def test_entity_pages_and_proxy_routes_exist():
+    from control_plane.main import app
+    paths = {r.path for r in app.routes}
+    for p in ("/entities",
+              "/api/v1/entities",
+              "/api/v1/entities/{slug}",
+              "/api/v1/entities/{slug}/revisions",
+              "/api/v1/entities/{slug}/reset",
+              "/api/v1/entities/test-pattern",
+              "/api/v1/entities/scan",
+              "/api/v1/entities/engine-health"):
+        assert p in paths, p
+
+
+def test_entity_page_requires_a_session():
+    """Unauthenticated browsers get the login page, not the editor."""
+    from fastapi.testclient import TestClient
+
+    from control_plane.main import app
+    r = TestClient(app).get("/entities", follow_redirects=False)
+    assert r.status_code == 302
+    assert "/login" in r.headers["location"]
+
+
+def test_browser_assets_carry_no_admin_token():
+    """The page must never ask a human to handle the engine admin token."""
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[1]
+    js = (root / "static" / "js" / "entities.js").read_text()
+    html = (root / "templates" / "entities.html").read_text()
+    for blob, name in ((js, "entities.js"), (html, "entities.html")):
+        assert "X-Admin-Token" not in blob, name
+        assert "jg_admin" not in blob, name
+        assert "X-App-Secret" not in blob, name
+
+
+def test_entity_writes_require_the_admin_role(monkeypatch):
+    """Reading a definition needs a session; changing one needs admin."""
+    import inspect
+
+    from control_plane.api.deps import require_admin
+    from control_plane.api.v1.endpoints import entities
+
+    for fn in (entities.update_entity, entities.reset_entity,
+               entities.test_pattern):
+        deps = [p.default.dependency
+                for p in inspect.signature(fn).parameters.values()
+                if hasattr(p.default, "dependency")]
+        assert require_admin in deps, fn.__name__
+
+
+def test_engine_writes_are_the_only_calls_using_the_admin_token():
+    """The admin token is for entity writes and the one-off registration --
+    never for scans or reads, which have an app credential."""
+    import inspect
+
+    from control_plane.api.v1.endpoints import entities
+    src = inspect.getsource(entities)
+    # Every admin=True call sits in a function gated on require_admin:
+    # update, reset and test-pattern. Reads and scans use the app pair.
+    assert src.count("admin=True") == 3
+
+
+def test_operator_supplied_engine_credentials_are_never_replaced(monkeypatch):
+    """If you set the pair yourself, this service must not mint another."""
+    from control_plane.core.config import settings
+    from control_plane.services import engine_bootstrap
+
+    monkeypatch.setattr(engine_bootstrap, "_operator_supplied", None)
+    monkeypatch.setattr(settings, "engine_url", "http://engine.invalid")
+    monkeypatch.setattr(settings, "engine_app_key", "mine")
+    monkeypatch.setattr(settings, "engine_app_secret", "also-mine")
+    monkeypatch.setattr(settings, "engine_admin_token", "admin")
+    monkeypatch.setattr(engine_bootstrap, "_credentials_work", lambda: False)
+
+    def explode():
+        raise AssertionError("must not register over an operator's credential")
+
+    monkeypatch.setattr(engine_bootstrap, "_register", explode)
+    assert engine_bootstrap.ensure_credentials() is False
+    assert settings.engine_app_key == "mine"
+
+
+def test_a_rejected_credential_is_replaced(monkeypatch):
+    """The engine's app registry is a file; if it resets, re-register."""
+    from control_plane.core.config import settings
+    from control_plane.services import engine_bootstrap
+
+    monkeypatch.setattr(engine_bootstrap, "_operator_supplied", False)
+    monkeypatch.setattr(settings, "engine_url", "http://engine.invalid")
+    monkeypatch.setattr(settings, "engine_app_key", "stale")
+    monkeypatch.setattr(settings, "engine_app_secret", "stale")
+    monkeypatch.setattr(settings, "engine_admin_token", "admin")
+    monkeypatch.setattr(engine_bootstrap, "_credentials_work", lambda: False)
+    monkeypatch.setattr(engine_bootstrap, "_load_cached", lambda: None)
+    monkeypatch.setattr(engine_bootstrap, "_save_cached", lambda c: None)
+    monkeypatch.setattr(engine_bootstrap, "_register",
+                        lambda: {"app_key": "fresh", "app_secret": "fresh-s"})
+
+    assert engine_bootstrap.ensure_credentials() is True
+    assert settings.engine_app_key == "fresh"
+
+
+def test_the_entity_write_proxy_speaks_the_engine_s_method():
+    """The engine exposes PATCH on an entity, not PUT.
+
+    A route-existence check does not catch this: the path is identical and
+    the mismatch only shows up as a 405 at runtime, from the engine, after
+    the operator has typed their edit.
+    """
+    from control_plane.main import app
+    methods = {
+        frozenset(r.methods): r.path
+        for r in app.routes
+        if getattr(r, "path", "") == "/api/v1/entities/{slug}"
+    }
+    verbs = {v for s in methods for v in s}
+    assert "PATCH" in verbs, f"expected PATCH, found {verbs}"
+    assert "PUT" not in verbs, "PUT would 405 against the engine"

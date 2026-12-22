@@ -145,9 +145,13 @@ docker compose up -d
 | | |
 |---|---|
 | **Dashboard** | http://localhost:8610 |
+| Entity definitions | http://localhost:8610/entities |
 | Install page | http://localhost:8610/download |
-| Detection API | http://localhost:8600 (OpenAPI at `/docs`) |
-| Entity portal | http://localhost:8601 |
+| Scan / anonymise tester | http://localhost:8610/pii-playground |
+
+One port. The detection engine, Postgres and Redis run inside the Compose
+network and are not published: the control plane is the only way in, and the
+only thing holding credentials for the engine.
 
 The first admin password is printed once in the logs unless you set
 `JG_CP_ADMIN_PASSWORD` — there is deliberately no default:
@@ -156,12 +160,10 @@ The first admin password is printed once in the logs unless you set
 docker compose logs control-plane | grep -A3 'admin password'
 ```
 
-Then register the control plane with the detection engine once, and put the
-pair in `.env`:
-
-```bash
-curl -sX POST http://localhost:8600/api/v1/apps/register -H 'Content-Type: application/json' -H "X-Admin-Token: $JG_ADMIN_TOKEN" -d '{"app_name":"control-plane"}'
-```
+The control plane registers itself with the detection engine on first start
+and caches the credential, so there is no second setup step. Set
+`JG_CP_ENGINE_APP_KEY`/`SECRET` yourself only if you would rather issue that
+pair by hand.
 
 The first start downloads a ~587 MB language model. `JG_MODE=regex` skips it
 entirely and starts in about a second.
@@ -295,7 +297,7 @@ Two services. They are separate because they have nothing in common.
 ```
    IDE hooks ─┐
    gateway  ──┼─→  control plane  ──→  detection engine  ──→  Postgres
-   your code ─┘      :8610                 :8600                 Redis
+   your code ─┘      :8610                 internal              Redis
                   policy, audit,      regex · validators ·
                   dashboard, URL      NER · decision model
                   guard, agent        · LLM (mode 2)

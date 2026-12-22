@@ -88,7 +88,7 @@ and do not assume `.isdigit()`.
 
 A new country is a new CSV in `config/entities/` plus a section in
 `docs/COMPLIANCE.md` explaining what the regime covers. Tag the rows with a
-new value in `regulations` and it appears in the portal's filters
+new value in `regulations` and it appears in the entity editor's filters
 automatically — nothing needs registering.
 
 Please include, for each identifier: the issuing authority, the exact format,
@@ -102,7 +102,8 @@ whether it carries a checksum, and what it is commonly confused with.
   worth writing down — a comment restating the code is noise.
 - No new runtime dependency without a reason in the pull request. This is a
   security tool; every dependency is attack surface.
-- The portal stays dependency-free. No framework, no build step, no npm.
+- The entity editor (`control_plane/static/js/entities.js`) stays
+  dependency-free. No framework, no build step, no npm.
 
 ## Commit messages and pull requests
 
