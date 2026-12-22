@@ -3,13 +3,10 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>Jarvis Server</title>
-<script src="https://cdn.tailwindcss.com"></script>
-<script src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<title>Jarvis Guardian — Dashboard</title>
+<script src="/static/vendor/tailwind-3.4.17.min.js"></script>
+<script src="/static/vendor/alpine-3.14.9.min.js" defer></script>
+<script src="/static/vendor/chart-4.4.0.umd.min.js"></script>
 <style>
   :root {
     --bg:#eef1f5; --surface:#ffffff; --surface-2:#f9fafb; --surface-3:#f3f4f6;
@@ -21,13 +18,13 @@
   * { -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; }
   body {
     background:var(--bg); color:var(--text);
-    font-family:'Inter',system-ui,-apple-system,sans-serif;
+    font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,'Noto Sans',sans-serif;
     background-image:
       radial-gradient(900px circle at 15% -10%, rgba(99,102,241,0.10), transparent 55%),
       radial-gradient(700px circle at 95% 0%,  rgba(129,140,248,0.06), transparent 45%);
     background-attachment:fixed;
   }
-  code, .font-mono, [class*="font-mono"] { font-family:'JetBrains Mono',ui-monospace,monospace; }
+  code, .font-mono, [class*="font-mono"] { font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace; }
 
   .card {
     background:linear-gradient(180deg, var(--surface) 0%, #ffffff 100%);
@@ -53,7 +50,7 @@
   .badge-let-go   { background:rgba(148,163,184,0.12); color:#4b5563; border:1px solid rgba(148,163,184,0.20); }
   .badge-allow    { background:rgba(74,222,128,0.12);  color:#16a34a; border:1px solid rgba(74,222,128,0.22); }
 
-  /* Tab bar — solid black active pill (Seclore style) */
+  /* Tab bar — solid black active pill */
   .tab-active   { background:#111827; color:#ffffff; box-shadow:0 1px 2px rgba(17,24,39,0.15); }
   .tab-inactive { color:var(--text-faint); }
   .tab-inactive:hover { color:var(--text); background:rgba(17,24,39,0.05); }

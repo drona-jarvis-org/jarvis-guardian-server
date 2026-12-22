@@ -41,7 +41,7 @@ PUBLIC = {
     "/download/setup/{os_name}", "/download/uninstall/{os_name}",
     "/download/bin/{os_name}", "/download/installer/{os_name}",
     # Authenticates itself: the api_key is in the path (see gateway_controller)
-    "/api/v1/gateway/claude/{api_key}/{subpath:path}",
+    "/api/v1/gateway/{provider_name}/{api_key}/{subpath:path}",
 }
 
 
