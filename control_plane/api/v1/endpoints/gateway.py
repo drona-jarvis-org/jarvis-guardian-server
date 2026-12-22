@@ -1,16 +1,27 @@
 """
-Masking gateway — Claude Code today.
+Masking gateway — protection with no client to install.
 
-The client sets ANTHROPIC_BASE_URL to
-    {server}/api/v1/gateway/claude/{api_key}
-so every request Claude Code makes is routed here first. We mask this user's
-registered literals into the request body, forward to the real Anthropic API,
-and stream the response straight back — untouched, since nothing sensitive
-should appear in a model reply that never saw the secret.
+The client points its base URL at
 
-A Cursor or Codex gateway can be added as a sibling module (app/services/
-gateway/cursor_gateway.py etc.) reusing app.services.gateway.masking; only the
-request/response SHAPE differs per provider, not the masking logic.
+    {server}/api/v1/gateway/{provider}/{api_key}
+
+and every request it makes is routed here first. This user's registered
+secret literals are masked out of the request body, their PII is replaced by
+its pool pseudonyms, the request goes upstream, and the reply is
+de-anonymised on the way back so the person reads their own real data while
+the wire to the provider never carried it.
+
+Two providers, each with an upstream the operator sets:
+
+    claude   ANTHROPIC_BASE_URL   Anthropic Messages API
+    openai   OPENAI_BASE_URL      OpenAI chat-completions dialect, which also
+                                  covers Azure OpenAI, LiteLLM, vLLM, TGI,
+                                  Ollama, Together and Groq
+
+Masking and PII substitution are shape-agnostic — they walk every string in
+the JSON body — so only the STREAMED reply needs a per-provider reader, which
+is what `providers.sse_reader` selects. See services/gateway/providers.py for
+why the upstream is chosen by name and never taken from the request.
 """
 from __future__ import annotations
 
@@ -19,13 +30,21 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from control_plane.controllers import gateway_controller
-from control_plane.services.gateway.deanonymize import SSEDeanonymizer, deanonymize_json_bytes
+from control_plane.services.gateway import providers
+from control_plane.services.gateway.deanonymize import deanonymize_json_bytes
 
-router = APIRouter(prefix="/gateway/claude", tags=["gateway"])
+router = APIRouter(prefix="/gateway", tags=["gateway"])
 
 
-@router.api_route("/{api_key}/{subpath:path}", methods=["GET", "POST"])
-async def claude_gateway(api_key: str, subpath: str, request: Request):
+@router.api_route("/{provider_name}/{api_key}/{subpath:path}", methods=["GET", "POST"])
+async def gateway(provider_name: str, api_key: str, subpath: str, request: Request):
+    provider = providers.get(provider_name)
+    if provider is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Unknown gateway provider {provider_name!r}. "
+                   f"Available: {', '.join(sorted(providers.registry()))}")
+
     user = await gateway_controller.authenticate(api_key)
     if not user:
         raise HTTPException(status_code=401, detail="Invalid or expired api_key")
@@ -35,7 +54,8 @@ async def claude_gateway(api_key: str, subpath: str, request: Request):
 
     try:
         client, resp = await gateway_controller.open_upstream(
-            request.method, subpath, request.url.query, dict(request.headers), masked_body,
+            provider, request.method, subpath, request.url.query,
+            dict(request.headers), masked_body,
         )
     except httpx.HTTPError as exc:
         return JSONResponse(
@@ -69,7 +89,7 @@ async def claude_gateway(api_key: str, subpath: str, request: Request):
 
     # Streaming SSE reply → reassemble text deltas across events and restore.
     if "text/event-stream" in ctype:
-        deanon = SSEDeanonymizer(reverse)
+        deanon = provider.sse_reader(reverse)
 
         async def sse_iter():
             try:

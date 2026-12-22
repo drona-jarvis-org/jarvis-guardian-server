@@ -120,7 +120,13 @@ class Settings(BaseSettings):
     # The agent points ANTHROPIC_BASE_URL at this server; the gateway masks
     # registered secrets in the outgoing body, forwards upstream, then
     # de-anonymises the reply on the way back.
+    # Fixed upstreams, chosen by provider NAME in the gateway path. Never a
+    # target supplied by the caller: a gateway that forwards wherever it is
+    # told is an open proxy, and this one carries a credential in the path.
     gateway_anthropic_upstream: str = "https://api.anthropic.com"
+    # Anything speaking the OpenAI chat-completions dialect. Point it at your
+    # own LiteLLM/vLLM/Ollama to keep the traffic inside your network.
+    gateway_openai_upstream: str = "https://api.openai.com"
     gateway_connect_timeout: float = 10.0
     gateway_read_timeout: float = 300.0    # streaming replies run long
 

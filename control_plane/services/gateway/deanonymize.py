@@ -176,3 +176,114 @@ def deanonymize_json_bytes(raw: bytes, reverse_map: dict[str, str]) -> tuple[byt
         return v
 
     return json.dumps(walk(obj), ensure_ascii=False).encode("utf-8"), r.hits
+
+
+class OpenAISSEDeanonymizer:
+    """The same job for an OpenAI-compatible `text/event-stream` reply.
+
+    The framing differs from Anthropic's, so it needs its own reader, but the
+    reason is identical: the stream carries one fragment of text per event,
+
+        data: {"choices":[{"index":0,"delta":{"content":"Aman"}}]}
+
+        data: {"choices":[{"index":0,"delta":{"content":" Kap"}}]}
+
+        data: [DONE]
+
+    so a pseudonym is never a contiguous run of bytes and a naive replace
+    over the raw stream matches nothing.
+
+    Covers OpenAI itself and everything that speaks its chat-completions
+    dialect — Azure OpenAI, LiteLLM, vLLM, TGI, Ollama, Together, Groq.
+
+    Each choice index carries its own hold-back buffer. With `n > 1` the
+    choices interleave on one stream, and a single shared buffer would splice
+    one completion's tail onto another's head.
+    """
+
+    def __init__(self, reverse_map: dict[str, str]):
+        self._r = _Replacer(reverse_map)
+        self._dec = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        self._raw = ""
+        self._pending: dict[int, str] = {}
+        # Last chunk seen per index, reused as the envelope for anything still
+        # held back when the stream ends.
+        self._template: dict[int, dict] = {}
+
+    @property
+    def active(self) -> bool:
+        return self._r.active
+
+    @property
+    def hits(self) -> dict[str, int]:
+        return self._r.hits
+
+    @staticmethod
+    def _chunk(obj: dict, index: int, text: str) -> str:
+        out = json.loads(json.dumps(obj))        # cheap deep copy
+        for choice in out.get("choices") or []:
+            if choice.get("index", 0) == index and isinstance(choice.get("delta"), dict):
+                choice["delta"]["content"] = text
+        return f"data: {json.dumps(out, ensure_ascii=False)}\n\n"
+
+    def _flush_pending(self) -> str:
+        out = []
+        for index, buf in list(self._pending.items()):
+            if not buf:
+                continue
+            template = self._template.get(index)
+            self._pending[index] = ""
+            if template is None:
+                continue
+            out.append(self._chunk(template, index, self._r.replace(buf)))
+        return "".join(out)
+
+    def _process_event(self, evt: str) -> str:
+        data = None
+        for line in evt.splitlines():
+            if line.startswith("data:"):
+                data = line[5:].strip()
+                break
+        if data is None:
+            return evt
+        if data == "[DONE]":
+            return self._flush_pending() + evt
+        try:
+            obj = json.loads(data)
+        except json.JSONDecodeError:
+            return evt
+        choices = obj.get("choices") if isinstance(obj, dict) else None
+        if not isinstance(choices, list):
+            return evt
+
+        emitted, touched = [], False
+        for choice in choices:
+            delta = choice.get("delta") if isinstance(choice, dict) else None
+            if not isinstance(delta, dict) or not isinstance(delta.get("content"), str):
+                continue
+            index = choice.get("index", 0)
+            touched = True
+            self._template[index] = obj
+            self._pending[index] = self._pending.get(index, "") + delta["content"]
+            emit, self._pending[index] = self._r.safe_split(self._pending[index])
+            # An empty-content chunk is valid and keeps the event count and
+            # ordering intact while a possible pseudonym is held back.
+            emitted.append(self._chunk(obj, index, self._r.replace(emit)))
+        return "".join(emitted) if touched else evt
+
+    def feed(self, chunk: bytes) -> bytes:
+        self._raw += self._dec.decode(chunk)
+        out: list[str] = []
+        while "\n\n" in self._raw:
+            evt, self._raw = self._raw.split("\n\n", 1)
+            out.append(self._process_event(evt + "\n\n"))
+        return "".join(out).encode("utf-8")
+
+    def flush(self) -> bytes:
+        self._raw += self._dec.decode(b"", final=True)
+        out: list[str] = []
+        if self._raw.strip():
+            out.append(self._process_event(self._raw))
+            self._raw = ""
+        out.append(self._flush_pending())
+        return "".join(out).encode("utf-8")

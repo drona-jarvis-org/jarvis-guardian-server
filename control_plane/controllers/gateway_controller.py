@@ -91,13 +91,14 @@ def _strip_hop_by_hop(headers: dict) -> dict:
     return {k: v for k, v in headers.items() if k.lower() not in _HOP_BY_HOP}
 
 
-async def open_upstream(method: str, subpath: str, query: str, headers: dict, body: bytes):
-    """Open a streaming connection to the real Anthropic API.
+async def open_upstream(provider, method: str, subpath: str, query: str,
+                        headers: dict, body: bytes):
+    """Open a streaming connection to the provider's real API.
 
     Caller MUST close both the returned response and client once done reading
     (see the endpoint's body_iter finally-block).
     """
-    url = f"{settings.gateway_anthropic_upstream.rstrip('/')}/{subpath.lstrip('/')}"
+    url = f"{provider.upstream.rstrip('/')}/{subpath.lstrip('/')}"
     if query:
         url = f"{url}?{query}"
     timeout = httpx.Timeout(

@@ -2,8 +2,14 @@
 #
 #   docker compose up -d
 #
-# Brings up the detection API, Postgres (entity definitions + audit trail),
-# Redis (anonymisation pools and scan cache) and the management portal.
+# Five services:
+#   control-plane  what the agents and the security owner talk to: policy,
+#                  audit dashboard, URL guard, masking gateway, agent install
+#   api            the detection engine — regex, validators, NER, LLM layers
+#   postgres       entity definitions, audit trail, users, whitelist
+#   redis          anonymisation pools, gateway mask literals, login throttle
+#   portal         entity-definition editor for the engine
+#
 # Every setting is read from .env — copy .env.example and edit that; nothing
 # here needs changing for a normal deployment.
 #
@@ -13,6 +19,53 @@
 name: jarvis-guardian
 
 services:
+  # ── The tier agents and operators talk to ──────────────────────────────────
+  control-plane:
+    build: { context: ., dockerfile: control_plane/Dockerfile }
+    image: ghcr.io/drona-jarvis-org/jarvis-guardian-control-plane:${JG_VERSION:-latest}
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      # asyncpg DSN -- plain postgresql://, not the engine's
+      # postgresql+psycopg2://. Different driver, different URL grammar.
+      JG_CP_DATABASE_URL: postgresql://${POSTGRES_USER:-guardian}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-guardian}
+      # Required for more than one worker: the anonymisation pools and the
+      # gateway's mask literals live here, and a reply de-anonymised by a
+      # worker that never saw the request reaches the user still pseudonymous.
+      JG_CP_REDIS_URL: redis://redis:6379/1
+      # Where this tier sends every detection. Inside the compose network, so
+      # the scanned text never leaves the stack to reach the engine.
+      JG_CP_ENGINE_URL: http://api:8600
+      JG_CP_ENGINE_APP_KEY: ${JG_CP_ENGINE_APP_KEY:-}
+      JG_CP_ENGINE_APP_SECRET: ${JG_CP_ENGINE_APP_SECRET:-}
+      JG_CP_PUBLIC_BASE_URL: ${JG_CP_PUBLIC_BASE_URL:-}
+      JG_CP_ADMIN_PASSWORD: ${JG_CP_ADMIN_PASSWORD:-}
+      # Secure cookies need https. Set false ONLY for a local http trial --
+      # over plain http the browser never sends a Secure cookie back, so the
+      # dashboard cannot log in at all.
+      JG_CP_SESSION_COOKIE_SECURE: ${JG_CP_SESSION_COOKIE_SECURE:-true}
+      JG_CP_TRUST_PROXY_HEADERS: ${JG_CP_TRUST_PROXY_HEADERS:-false}
+      JG_CP_WORKERS: ${JG_CP_WORKERS:-1}
+    ports: ["${JG_CP_PORT:-8610}:8610"]
+    volumes:
+      # Uploaded agent binaries/installers and the logs.
+      - cpdata:/data
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis:    { condition: service_healthy }
+      # service_started, not service_healthy: the engine downloads a spaCy
+      # model on first boot and can take minutes. The dashboard, the audit
+      # trail and the URL guard do not need it, and holding them hostage to a
+      # model download is how a first `up` looks broken for five minutes.
+      api:      { condition: service_started }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8610/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+
+  # ── Detection engine ───────────────────────────────────────────────────────
   api:
     build: { context: ., dockerfile: Dockerfile }
     image: ghcr.io/drona-jarvis-org/jarvis-guardian-server:${JG_VERSION:-latest}
@@ -98,3 +151,4 @@ services:
 volumes:
   pgdata:
   models:
+  cpdata:

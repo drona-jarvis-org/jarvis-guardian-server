@@ -15,7 +15,7 @@ def test_app_imports_and_routes():
     paths = {r.path for r in app.routes}
     for p in ("/api/v1/guardian/scan", "/api/v1/guardian/mask", "/api/v1/guardian/extract",
               "/api/v1/guardian/check-file", "/api/v1/guardian/mask-store",
-              "/api/v1/gateway/claude/{api_key}/{subpath:path}",
+              "/api/v1/gateway/{provider_name}/{api_key}/{subpath:path}",
               "/api/v1/auth/token", "/api/v1/ingest", "/health"):
         assert p in paths, p
 
@@ -648,3 +648,110 @@ def test_anonymise_on_both_verdict_does_not_mask(monkeypatch):
     assert out["ok"] and out["anonymised"] is True
     assert out["masked"] is False
     assert out["content"] == "Arjun Sharma key sk-pseudo"
+
+
+# ── OpenAI-compatible gateway ────────────────────────────────────────────────
+
+def _openai_chunk(text, index=0):
+    import json as _j
+    payload = {"id": "chatcmpl-1", "object": "chat.completion.chunk",
+               "model": "gpt-4o-mini",
+               "choices": [{"index": index, "delta": {"content": text},
+                            "finish_reason": None}]}
+    return "data: " + _j.dumps(payload) + "\n\n"
+
+
+def _openai_reply(deanon, events):
+    out = b""
+    for e in events:
+        out += deanon.feed(e.encode())
+    out += deanon.flush()
+    return out.decode()
+
+
+def _openai_text(stream_text):
+    import json as _j
+    import re as _re
+    text = ""
+    for line in stream_text.splitlines():
+        if not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if data == "[DONE]":
+            continue
+        for choice in (_j.loads(data).get("choices") or []):
+            text += (choice.get("delta") or {}).get("content") or ""
+    del _re
+    return text
+
+
+def test_openai_sse_reassembles_token_split_reply():
+    """Same problem as the Anthropic stream: a pseudonym is split across
+    events, so a replace over the raw bytes matches nothing."""
+    from control_plane.services.gateway.deanonymize import OpenAISSEDeanonymizer
+
+    d = OpenAISSEDeanonymizer({"Aman Kapoor": "Rahul Mehta",
+                               "aman.kapoor@example.net": "rahul.mehta@example.com"})
+    stream = [_openai_chunk("Contact "), _openai_chunk("Aman"), _openai_chunk(" Kap"),
+              _openai_chunk("oor"), _openai_chunk(" at "), _openai_chunk("aman.kapoor"),
+              _openai_chunk("@example"), _openai_chunk(".net"), _openai_chunk(" today."),
+              "data: [DONE]\n\n"]
+    out = _openai_reply(d, stream)
+    reply = _openai_text(out)
+    assert "Rahul Mehta" in reply, reply
+    assert "rahul.mehta@example.com" in reply, reply
+    assert "Aman Kapoor" not in reply and "example.net" not in reply, reply
+    assert "data: [DONE]" in out          # terminator preserved
+    assert d.hits.get("Aman Kapoor") == 1
+
+
+def test_openai_sse_keeps_choices_separate():
+    """With n>1 the choices interleave on one stream. A single shared buffer
+    would splice one completion's tail onto another's head."""
+    from control_plane.services.gateway.deanonymize import OpenAISSEDeanonymizer
+
+    d = OpenAISSEDeanonymizer({"Aman": "Rahul"})
+    out = _openai_reply(d, [
+        _openai_chunk("Am", index=0), _openai_chunk("Zed", index=1),
+        _openai_chunk("an", index=0), _openai_chunk("rick", index=1),
+        "data: [DONE]\n\n",
+    ])
+    import json as _j
+    per_index = {}
+    for line in out.splitlines():
+        if not line.startswith("data:") or line[5:].strip() == "[DONE]":
+            continue
+        for choice in (_j.loads(line[5:].strip()).get("choices") or []):
+            per_index.setdefault(choice["index"], "")
+            per_index[choice["index"]] += (choice.get("delta") or {}).get("content") or ""
+    assert per_index[0] == "Rahul", per_index
+    assert per_index[1] == "Zedrick", per_index
+
+
+def test_openai_sse_noop_without_map():
+    from control_plane.services.gateway.deanonymize import OpenAISSEDeanonymizer
+
+    d = OpenAISSEDeanonymizer({})
+    assert d.active is False
+    out = _openai_reply(d, [_openai_chunk("nothing to restore"), "data: [DONE]\n\n"])
+    assert _openai_text(out) == "nothing to restore"
+
+
+def test_gateway_upstream_cannot_be_chosen_by_the_caller():
+    """The gateway authenticates with a key in the URL path. If the caller
+    could also name the destination it would be an open proxy with
+    credential laundering attached."""
+    from control_plane.services.gateway import providers
+
+    assert set(providers.registry()) == {"claude", "openai"}
+    assert providers.get("https://evil.example") is None
+    assert providers.get("") is None
+    for name, provider in providers.registry().items():
+        assert provider.upstream.startswith("http"), name
+
+
+def test_gateway_route_accepts_both_providers():
+    from control_plane.main import app
+
+    paths = {r.path for r in app.routes}
+    assert "/api/v1/gateway/{provider_name}/{api_key}/{subpath:path}" in paths

@@ -3,12 +3,9 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>PII Round-Trip Test — Jarvis Server</title>
-<script src="https://cdn.tailwindcss.com"></script>
-<script src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<title>PII Round-Trip Test — Jarvis Guardian</title>
+<script src="/static/vendor/tailwind-3.4.17.min.js"></script>
+<script src="/static/vendor/alpine-3.14.9.min.js" defer></script>
 <style>
   :root {
     --bg:#eef1f5; --surface:#ffffff; --surface-2:#f9fafb; --surface-3:#f3f4f6;
@@ -20,13 +17,13 @@
   * { -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; }
   body {
     background:var(--bg); color:var(--text);
-    font-family:'Inter',system-ui,-apple-system,sans-serif;
+    font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,'Noto Sans',sans-serif;
     background-image:
       radial-gradient(900px circle at 15% -10%, rgba(99,102,241,0.10), transparent 55%),
       radial-gradient(700px circle at 95% 0%,  rgba(129,140,248,0.06), transparent 45%);
     background-attachment:fixed;
   }
-  code, .font-mono, [class*="font-mono"] { font-family:'JetBrains Mono',ui-monospace,monospace; }
+  code, .font-mono, [class*="font-mono"] { font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace; }
   .card {
     background:linear-gradient(180deg, var(--surface) 0%, #ffffff 100%);
     border:1px solid var(--border); border-radius:16px;
@@ -36,7 +33,7 @@
      visually comparable at a glance — the whole point of the page. */
   .pane {
     background:var(--surface-2); border:1px solid var(--border); border-radius:12px;
-    font-family:'JetBrains Mono',ui-monospace,monospace; font-size:12px; line-height:1.65;
+    font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace; font-size:12px; line-height:1.65;
     white-space:pre-wrap; word-break:break-word; overflow:auto;
     padding:0.875rem; min-height:11rem; max-height:26rem;
   }
