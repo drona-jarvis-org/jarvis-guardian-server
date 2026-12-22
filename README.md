@@ -193,19 +193,28 @@ unsigned `.pkg` trips Gatekeeper, and the install page tells the user how to
 approve it. The one-line install above exists precisely because piping to a
 shell never raises that prompt.
 
-| OS | Architecture | How it ships |
-|---|---|---|
-| macOS | universal — Intel **and** Apple silicon in one binary | one-line install, or an uploaded `.pkg` |
-| Linux | whatever the release was built on (x86-64 by default) | one-line install |
-| Windows | 64-bit | PowerShell one-liner, or an uploaded `.msi` |
-| WSL2 | — | treated as Linux |
+| | macOS | Linux | Windows |
+|---|:--:|:--:|:--:|
+| Hooks for all three IDEs | ● | ● | ● |
+| Detection and blocking | ● | ● | ● |
+| Masking gateway + self-heal watcher | ● | ● | ● |
+| Tray / menu-bar widget | ● | ● | ● |
+| Autostart at login | launchd | `.desktop` | installer |
+| **Native review dialog** | ● | — | — |
+| **Choose a remediation when flagged** | all three IDEs | Claude Code only | Claude Code only |
 
-The clients are PyInstaller bundles, so nothing needs to be installed on the
-machine first. Windows cannot be cross-compiled and is built on Windows; see
-the agent's `scripts/WINDOWS_BUILD.md`. Running from source instead needs
-**Python 3.10+**.
+**macOS is the best-supported platform, and the gap is worth stating.** The
+review dialog is drawn with `osascript`. Off macOS there is no dialog and the
+agent **fails closed** — it never reads "could not ask" as consent. Claude
+Code falls back to a numbered menu in the chat; Cursor and Codex on Linux and
+Windows are block-only for now.
 
-IDEs: **Claude Code**, **Cursor**, **Codex CLI**. Full detail in the
+The clients are self-contained bundles — nothing to install first. The macOS
+build is universal (Intel and Apple silicon); Windows is 64-bit and cannot be
+cross-compiled. Running from source instead needs **Python 3.10+**.
+
+IDEs: **Claude Code**, **Cursor**, **Codex CLI**. The full table, and what
+each hook sees, is in the
 [agent repository](https://github.com/drona-jarvis-org/jarvis-guardian-agent).
 
 ---
