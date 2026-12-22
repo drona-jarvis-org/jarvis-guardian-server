@@ -1,52 +1,273 @@
 <h1 align="center">Jarvis Guardian</h1>
 
 <p align="center">
-  <b>Open-source data loss prevention that finds sensitive data in text —<br>
-  and tells you which regulation cares about it.</b>
+  <b>Open-source data loss prevention for AI coding agents.<br>
+  It sits between your developers' copilots and the model, and it keeps the
+  record for whoever has to answer for it.</b>
 </p>
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
+  <a href="#install-the-agent">Install the agent</a> ·
+  <a href="#no-agent-the-gateway">Gateway</a> ·
+  <a href="#the-two-intelligence-modes">Modes</a> ·
   <a href="docs/ENTITIES.md">133 entities</a> ·
-  <a href="docs/MODES.md">Modes</a> ·
-  <a href="docs/COMPLIANCE.md">Compliance</a> ·
-  <a href="docs/MODELS.md">Models</a> ·
   <a href="docs/DEPLOYMENT.md">Deployment</a>
 </p>
 
 <p align="center">
-  <img src="docs/assets/portal-entities.png" width="100%"
-       alt="The Jarvis Guardian management portal listing entity definitions, each row showing its category, jurisdiction, the regulations it maps to, a risk level, and whether it is detected by regex, a checksum validator, or a model.">
+  <img src="docs/assets/dashboard-overview.jpg" width="100%"
+       alt="The Jarvis Guardian security dashboard: total events, blocked, masked and skipped counters above charts for events over time, detections by type, events by IDE and actions taken.">
 </p>
 
 ---
 
 ## What it does
 
-Point it at text and it reports the sensitive data in it — personal data,
-health data, payment card data, secrets — classified by **what it is**, **who
-it identifies**, **which regulation governs it**, and **how confident the
-system is**.
+A developer pastes a customer record into Claude Code. An agent reads
+`~/.aws/credentials` to "check the config". An MCP tool returns a row of
+production data. A build script curls a shell installer from a host nobody
+recognises.
 
-Three things make it different from a bag of regexes:
+Each of those is a data-loss event, and none of them appears in any log you
+already have — the traffic goes straight from the laptop to a model provider.
+Jarvis Guardian sits in that path.
 
-**It runs offline by default.** The default mode makes no outbound network
-call of any kind. The text being scanned never leaves the machine, and no
-credentials are needed to start. A tool that inspects other people's
+**It inspects everything on the way out, not just what gets typed.**
+
+| Surface | What is checked |
+|---|---|
+| Prompts | every message before it is sent |
+| Tool calls | arguments the agent is about to use |
+| Tool results | what `Read`, `Bash` and `WebFetch` hand back to the model |
+| MCP data | rows a connector returns — Jira, Drive, a database |
+| File reads | the file itself, before the agent sees it |
+| Uploads and attachments | content attached to a request |
+
+**It finds two different things, and treats them differently.**
+
+*Secrets* — API keys, tokens, private keys, passwords, cloud credentials —
+are a mistake, not an input. The developer is told, and the content is
+blocked, masked, or sent anyway on their explicit choice. There is no
+reversing a leaked key, so masking is one-way.
+
+*Personal data* — names, Aadhaar, PAN, SSN, iqama, IBAN, cards, health
+identifiers — is usually the thing the developer actually needs help with.
+Blocking it is useless; they will paste it again. So Guardian offers to
+**anonymise** instead, and the round trip is invisible:
+
+```
+developer types    Refund Ravindra Kulkarni, Aadhaar 3456 7890 9014
+provider receives  Refund <person_name>k3f9mq2x<person_name>, Aadhaar <aadhaar_number>nqh2fffx<aadhaar_number>
+model replies      ... <person_name>k3f9mq2x<person_name>'s Aadhaar <aadhaar_number>nqh2fffx<aadhaar_number> is valid ...
+developer reads    ... Ravindra Kulkarni's Aadhaar 3456 7890 9014 is valid ...
+```
+
+The pseudonym is stable for the life of the pool, so the model can reason
+about the value, join on it and refer back to it. It just never learns what
+it is. Replies are restored on the way back, including streamed ones — a
+pseudonym split across SSE events is reassembled before it is swapped back.
+
+**It stops agents fetching from hosts you have not allowed.** Shell commands
+that reach the network — `curl`, `wget`, `git`, and the package managers —
+are checked against a whitelist you control from the dashboard. An unknown
+host stops and asks. Package registries and code hosts are allowed out of the
+box so day-one work is not blocked.
+
+**It keeps the incident for the person who has to answer for it.** Every
+decision — what was detected, on which machine, by which developer, in which
+IDE, through which hook, and what they chose — lands in an audit trail with a
+dashboard over it. Not a log file on the laptop that caused it.
+
+<p align="center">
+  <img src="docs/assets/dashboard-incidents.jpg" width="100%"
+       alt="The incidents table: time, machine and user, IDE, hook, the data type detected, the action taken, and the file involved.">
+</p>
+
+---
+
+## Three ways to put it in the path
+
+You do not have to pick one. They can run together.
+
+### 1. The agent — on the developer's machine
+
+Installs the client, wires Claude Code, Cursor and Codex through their hook
+mechanisms, and signs in from the browser. This is the only option that can
+see file reads, shell commands and tool results, and the only one that can
+**ask the developer what to do** at the moment it matters.
+
+### 2. The gateway — no agent at all
+
+Point the client's base URL at Guardian and it is in the path. Nothing is
+installed on the machine.
+
+```bash
+export ANTHROPIC_BASE_URL=https://guardian.example.com/api/v1/gateway/claude/$API_KEY
+export OPENAI_BASE_URL=https://guardian.example.com/api/v1/gateway/openai/$API_KEY
+```
+
+Requests are masked and anonymised on the way out, replies de-anonymised on
+the way back, and everything is recorded. The `openai` path speaks the
+chat-completions dialect, so it also covers Azure OpenAI, LiteLLM, vLLM, TGI,
+Ollama, Together and Groq — point the upstream at your own gateway and the
+traffic never leaves your network.
+
+The gateway cannot see what never crosses it: a file the agent reads locally
+and never sends is invisible to it. That is the trade for installing nothing.
+
+### 3. The API — in your own code
+
+`POST /api/v1/entities/scan` and the rest of the engine's API, for a pipeline,
+a CI check, or an application of your own.
+
+---
+
+## Quick start
+
+```bash
+git clone https://github.com/drona-jarvis-org/jarvis-guardian-server.git
+cd jarvis-guardian-server
+cp .env.example .env
+```
+
+Set the required values:
+
+```bash
+POSTGRES_PASSWORD=$(openssl rand -hex 16)
+JG_ADMIN_TOKEN=$(openssl rand -hex 32)
+```
+
+```bash
+docker compose up -d
+```
+
+| | |
+|---|---|
+| **Dashboard** | http://localhost:8610 |
+| Install page | http://localhost:8610/download |
+| Detection API | http://localhost:8600 (OpenAPI at `/docs`) |
+| Entity portal | http://localhost:8601 |
+
+The first admin password is printed once in the logs unless you set
+`JG_CP_ADMIN_PASSWORD` — there is deliberately no default:
+
+```bash
+docker compose logs control-plane | grep -A3 'admin password'
+```
+
+Then register the control plane with the detection engine once, and put the
+pair in `.env`:
+
+```bash
+curl -sX POST http://localhost:8600/api/v1/apps/register -H 'Content-Type: application/json' -H "X-Admin-Token: $JG_ADMIN_TOKEN" -d '{"app_name":"control-plane"}'
+```
+
+The first start downloads a ~587 MB language model. `JG_MODE=regex` skips it
+entirely and starts in about a second.
+
+---
+
+## Install the agent
+
+From the dashboard's install page, or directly:
+
+```bash
+curl -fsSL https://guardian.example.com/download/setup/macos | bash
+```
+
+```bash
+curl -fsSL https://guardian.example.com/download/setup/linux | bash
+```
+
+```powershell
+irm https://guardian.example.com/download/setup/windows | iex
+```
+
+The installer wires every IDE it finds, then opens the browser to sign in —
+no key to copy.
+
+You can also upload a GUI package (`.pkg` on macOS, `.msi` on Windows) to the
+server and it is served from the same page. Nothing here signs it for you: an
+unsigned `.pkg` trips Gatekeeper, and the install page tells the user how to
+approve it. The one-line install above exists precisely because piping to a
+shell never raises that prompt.
+
+| | macOS | Linux | Windows |
+|---|:--:|:--:|:--:|
+| Hooks for all three IDEs | ● | ● | ● |
+| Detection and blocking | ● | ● | ● |
+| Masking gateway + self-heal watcher | ● | ● | ● |
+| Tray / menu-bar widget | ● | ● | ● |
+| Autostart at login | launchd | `.desktop` | installer |
+| **Native review dialog** | ● | — | — |
+| **Choose a remediation when flagged** | all three IDEs | Claude Code only | Claude Code only |
+
+**macOS is the best-supported platform, and the gap is worth stating.** The
+review dialog is drawn with `osascript`. Off macOS there is no dialog and the
+agent **fails closed** — it never reads "could not ask" as consent. Claude
+Code falls back to a numbered menu in the chat; Cursor and Codex on Linux and
+Windows are block-only for now.
+
+The clients are self-contained bundles — nothing to install first. The macOS
+build is universal (Intel and Apple silicon); Windows is 64-bit and cannot be
+cross-compiled. Running from source instead needs **Python 3.10+**.
+
+IDEs: **Claude Code**, **Cursor**, **Codex CLI**. The full table, and what
+each hook sees, is in the
+[agent repository](https://github.com/drona-jarvis-org/jarvis-guardian-agent).
+
+---
+
+## The two intelligence modes
+
+Both modes start from the same deterministic floor — 117 of the 133 entity
+definitions carry a pattern, and 8 of those are verified by a checksum rather
+than a shape alone (Verhoeff for Aadhaar, Luhn for cards, mod-97 for IBAN).
+The rest — names, addresses, free-text identifiers — are what the model
+layers are for. The modes differ in what corroborates that floor.
+
+### Mode 1 — local *(default)*
+
+`regex + validators + NER + NLP models + a decision model`
+
+Pattern layer and local models vote on every candidate. **Nothing leaves the
+machine and no credentials are needed.** A tool that inspects other people's
 documents should not ship pointed at someone else's API.
 
-**Findings are corroborated, not asserted.** Up to three independent layers —
-deterministic patterns with checksums, local NER models, and optionally an
-LLM reading for meaning — vote on every candidate. Agreement across layers is
-what produces a high-confidence result. A 16-digit run is a guess; a 16-digit
-run that passes Luhn and that two layers agree is a card number is a finding.
+### Mode 2 — model-assisted
 
-**Definitions are yours to change.** Every pattern and every written
-definition is editable at runtime in the portal, with a live tester that
-shows what a change matches *before* you save it, and an audit trail
-recording who changed what and what it said before.
+`regex + validators + an SLM or LLM`
 
-### Coverage
+Adds an independent model read of each chunk plus precision adjudication, via
+**Bedrock** (model id or inference-profile ARN) or **LiteLLM / vLLM / Ollama**
+(any OpenAI-compatible endpoint). Higher recall on things no pattern
+describes. The scanned text goes wherever you point it — point it at a model
+you host and it stays inside your perimeter.
+
+```bash
+JG_MODE=local   # mode 1, the default
+JG_MODE=llm     # mode 2
+JG_MODE=regex   # mode 1 stripped to patterns only: no model, no download,
+                # ~1 s cold start, every hit traceable to a named pattern
+```
+
+|  | `regex` | `local` *(default)* | `llm` |
+|---|:--:|:--:|:--:|
+| Patterns + checksums | ● | ● | ● |
+| Local NER + decision model | | ● | ● |
+| Independent model read | | | ● |
+| **Leaves the host** | never | never | scanned text → your LLM |
+| Credentials | none | none | provider key or IAM role |
+| Cold start | ~1 s | ~30 s | ~30 s |
+
+In every mode the patterns, validators and written definitions are **yours to
+change** at runtime, with a tester that shows what a change matches before you
+save it. Details and the confidence model: **[docs/MODES.md](docs/MODES.md)**.
+
+---
+
+## Coverage
 
 | | |
 |---|---|
@@ -60,75 +281,71 @@ recording who changed what and what it said before.
 The full table is in **[docs/ENTITIES.md](docs/ENTITIES.md)**, generated from
 the seed data so it cannot drift from what the scanner loads.
 
----
-
-## Quick start
-
-```bash
-git clone https://github.com/drona-jarvis-org/jarvis-guardian-server.git
-cd jarvis-guardian-server
-cp .env.example .env
-```
-
-Set the two required values:
-
-```bash
-POSTGRES_PASSWORD=$(openssl rand -hex 16)
-JG_ADMIN_TOKEN=$(openssl rand -hex 32)
-```
-
-```bash
-docker compose up -d
-```
-
-- API — http://localhost:8600 (OpenAPI at `/docs`)
-- Portal — http://localhost:8601
-
-The first start downloads a ~587 MB language model before serving. After
-that it is instant.
-
-> CI builds both images on every push, but the running stack has not been
-> exercised end to end — see the note at the top of
-> [DEPLOYMENT.md](docs/DEPLOYMENT.md). To run it without Docker:
-> `pip install -r requirements.txt && python -m spacy download en_core_web_lg`
-> then `uvicorn app.main:app --port 8600`.
-
-### Scan something
-
-```bash
-curl -X POST http://localhost:8600/api/v1/entities/scan \
-  -H "X-App-Key: $KEY" -H "X-App-Secret: $SECRET" \
-  -H 'Content-Type: application/json' \
-  -d '{"text":"Aadhaar 3456 7890 9014, card 4111 1111 1111 1111"}'
-```
-
-Get `$KEY`/`$SECRET` from `/api/v1/apps/register` using your admin token — see
-[DEPLOYMENT.md](docs/DEPLOYMENT.md).
+<p align="center">
+  <img src="docs/assets/dashboard-pii.jpg" width="100%"
+       alt="The PII tab: anonymise requests, unique entities, replies de-anonymised, and a table of requests showing the entity types found in each.">
+</p>
 
 ---
 
-## Modes
+## Architecture
 
-| | `regex` | `local` *(default)* | `llm` |
-|---|:--:|:--:|:--:|
-| Patterns + checksums | ● | ● | ● |
-| Local NER models | | ● | ● |
-| LLM read + adjudication | | | ● |
-| **Leaves the host** | never | never | scanned text → your LLM |
-| Credentials | none | none | provider key or IAM role |
-| Cold start | ~1 s | ~30 s | ~30 s |
+Two services. They are separate because they have nothing in common.
 
-```bash
-JG_MODE=local   # default — offline
-JG_MODE=regex   # deterministic only; every hit traces to a named pattern
-JG_MODE=llm     # highest recall; needs Bedrock, LiteLLM, vLLM or Ollama
+```
+   IDE hooks ─┐
+   gateway  ──┼─→  control plane  ──→  detection engine  ──→  Postgres
+   your code ─┘      :8610                 :8600                 Redis
+                  policy, audit,      regex · validators ·
+                  dashboard, URL      NER · decision model
+                  guard, agent        · LLM (mode 2)
+                  distribution
 ```
 
-In `llm` mode you supply the model: a Bedrock model id or inference-profile
-ARN, or a LiteLLM/Ollama URL and model. Point it at something you run
-yourself and the text stays inside your perimeter.
+The **control plane** is what agents and operators talk to. It holds policy,
+the audit trail, the dashboard, the URL whitelist, the masking gateway and
+the agent installers. No model stack: ~200 MB, starts instantly.
 
-Details and the confidence model: **[docs/MODES.md](docs/MODES.md)**.
+The **detection engine** is where the models live: ~2 GB, slow to warm, scaled
+on its own. It answers one question — what sensitive data is in this text —
+and knows nothing about users, policy or incidents.
+
+Redis holds the anonymisation pools and the gateway's mask literals, shared
+across workers. It is configured with **no persistence**: those keys are live
+secrets and personal data, and a DLP tool that writes them to disk has created
+the exposure it was deployed to prevent.
+
+<p align="center">
+  <img src="docs/assets/dashboard-urlguard.jpg" width="100%"
+       alt="The URL guard tab: whitelist size, allowed, prompted, proceeded and stopped counters, and the editable whitelist of hosts.">
+</p>
+
+---
+
+## How detection works
+
+```
+text → chunk ─┬─ regex layer   patterns + checksum validators
+              ├─ ner layer     spaCy + optional GLiNER / Piiranha / DeBERTa
+              └─ llm layer     one independent read   (mode 2 only)
+                   ↓
+                merge      union the layers that found each value
+                   ↓
+               cluster     per type, across the document
+                   ↓
+                 vote      layer agreement → high / medium
+                   ↓
+          precision control  model adjudicates the unconfirmed  (mode 2 only)
+                   ↓
+               drop low
+```
+
+Findings are corroborated, not asserted. A 16-digit run is a guess; a
+16-digit run that passes Luhn and that two layers agree is a card number is a
+finding.
+
+A separate credential gate (`/api/v1/guardian/*`) classifies API keys, tokens
+and passwords; it does not share this pipeline.
 
 ---
 
@@ -154,65 +371,37 @@ disabling that entity across the deployment.
 
 ---
 
-## How detection works
-
-```
-text → chunk ─┬─ regex layer   patterns + checksum validators
-              ├─ ner layer     spaCy + optional GLiNER / Piiranha / DeBERTa
-              └─ llm layer     one independent read   (llm mode only)
-                   ↓
-                merge      union the layers that found each value
-                   ↓
-               cluster     per type, across the document
-                   ↓
-                 vote      layer agreement → high / medium
-                   ↓
-          precision control  LLM adjudicates the unconfirmed  (llm mode only)
-                   ↓
-               drop low
-```
-
-A separate credential gate (`/api/v1/guardian/*`) classifies API keys,
-tokens and passwords; it does not share this pipeline.
-
----
-
-## API
-
-| Endpoint | Purpose |
-|---|---|
-| `POST /api/v1/entities/scan` | entities found in text |
-| `POST /api/v1/sensitivity/scan` | sensitivity assessment |
-| `POST /api/v1/mask`, `/scan-mask` | mask found values |
-| `POST /api/v1/anonymise`, `/deanonymise` | reversible anonymisation |
-| `POST /api/v1/guardian/scan` | credential and secret gate |
-| `GET  /api/v1/entities` | definitions, filterable by regulation, jurisdiction, category, risk |
-| `PATCH /api/v1/entities/{slug}` | edit a definition *(admin)* |
-| `POST /api/v1/entities/test-pattern` | try a pattern without saving *(admin)* |
-| `GET  /health` | mode, active layers, entity count |
-
-Interactive docs at `/docs`.
-
----
-
 ## Security posture
 
-- **Offline by default.** `local` mode makes no outbound call.
+- **Offline by default.** Mode 1 makes no outbound call of any kind.
+- **No built-in admin password.** The first admin password is generated and
+  printed once, or set in the environment. A security console whose
+  credentials are in its own source is not one.
+- **The audit trail cannot be forged.** `/ingest` takes the username from the
+  authenticated key and ignores any in the body, so an event can only ever be
+  attributed to the key that sent it.
 - **Administrative routes are closed, not open.** Registration and every write
   to the entity store require `X-Admin-Token`; with no token configured they
   are *disabled* and say so.
 - **Scanning and editing are separate privileges.** An app key authorises
   scanning. It does not authorise changing what a scan looks for — editing a
-  regex can silently stop an entity being detected, and that shows up nowhere
-  except the audit trail.
-- **No plaintext retention.** The two settings that write scanned content to
-  disk default to off.
-- **No third-party JavaScript.** The portal is plain HTML, CSS and JS — no
-  framework, no build step, no dependency tree to audit.
-- **Non-root container**, CORS closed unless configured, Postgres not
+  regex can silently stop an entity being detected.
+- **Minting credentials needs an operator session.** An agent key can send
+  events and ask for verdicts. It cannot create users or issue keys.
+- **A degraded scanner says so.** If a detection layer fails to load,
+  `/health` reports `degraded` and names what is not running. Reporting
+  "clean" because a model file is missing is the most dangerous answer a DLP
+  tool has.
+- **No plaintext retention.** The settings that write scanned content to disk
+  default to off, and an unrecognised log level resolves to `info`, never
+  `debug`.
+- **No third-party JavaScript, no CDN, no fonts fetched.** Every asset is
+  vendored with its SHA-256 recorded, and the CSP allows no inline script.
+- **Non-root containers**, CORS closed unless configured, Postgres not
   published to the host.
 
-Reporting a vulnerability: [SECURITY.md](SECURITY.md).
+Full detail, including what fails open and what fails closed:
+[SECURITY.md](SECURITY.md).
 
 ---
 
@@ -220,13 +409,15 @@ Reporting a vulnerability: [SECURITY.md](SECURITY.md).
 
 | | |
 |---|---|
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | The two tiers, the data path, what each stores |
+| [GATEWAY.md](docs/GATEWAY.md) | Running without an agent, and its limits |
 | [ENTITIES.md](docs/ENTITIES.md) | All 133 entities, generated from the seed |
-| [MODES.md](docs/MODES.md) | The three modes and the confidence model |
+| [MODES.md](docs/MODES.md) | The modes and the confidence model |
 | [MODELS.md](docs/MODELS.md) | Every model, with Hugging Face links, sizes, CPU/GPU |
 | [COMPLIANCE.md](docs/COMPLIANCE.md) | Regulation mapping, and its limits |
 | [DEPLOYMENT.md](docs/DEPLOYMENT.md) | Docker, GPU, air-gapped, scaling, troubleshooting |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to add an entity or a jurisdiction |
-| [SECURITY.md](SECURITY.md) | Reporting vulnerabilities |
+| [SECURITY.md](SECURITY.md) | Posture, and reporting a vulnerability |
 | [CHANGELOG.md](CHANGELOG.md) | What changed |
 
 **The agent** — the client that puts this in front of Claude Code, Cursor and
@@ -243,8 +434,7 @@ checksum if the identifier has one. See
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Also welcome: a false positive or a miss, reported as a test case. Those are
-the bugs that matter here, and several of the ones fixed in this release were
-found exactly that way.
+the bugs that matter here.
 
 ---
 

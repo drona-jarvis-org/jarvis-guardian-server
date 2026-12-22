@@ -3,13 +3,22 @@
 Everything needed to run Jarvis Guardian, from a laptop to a hardened
 air-gapped install.
 
-> **Partially verified.** CI builds both images and validates both Compose
-> files on every push, so the Dockerfiles are known to build. What has *not*
-> been exercised is the running stack end to end — bringing the services up
-> together, seeding Postgres and scanning through the API. Treat that last
-> step as unproven and please open an issue if it breaks. The Python
-> application itself is well covered: 115 tests pass in every mode, against
-> both the seed CSVs and a live Postgres.
+> **What is verified, and what is not.**
+>
+> *Verified by running it:* both tiers brought up together against a live
+> Postgres 14, the engine seeded with all 133 entities, the control plane
+> registered with it, and then — through the real HTTP endpoints — detection,
+> the anonymise → de-anonymise round trip, the URL guard's allow and block
+> decisions, the masking gateway end to end on a token-split SSE stream, and
+> the dashboard rendering a seeded fortnight of fleet activity. The
+> screenshots in `docs/assets` are from that run. Tests: 109 engine, 66
+> control plane, in every mode and with and without a database.
+>
+> *Not verified by running it:* the **Compose path specifically**. CI builds
+> all three images and validates both Compose files on every push, so they
+> are known to build and parse, but the services have not been brought up as
+> containers together. The processes they run are the same ones exercised
+> above. Please open an issue if the container path breaks.
 
 ---
 

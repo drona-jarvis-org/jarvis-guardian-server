@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Jarvis Guardian — Dashboard</title>
+<script src="/static/vendor/tailwind-3.4.17.min.js"></script>
+<script src="/static/vendor/alpine-3.14.9.min.js" defer></script>
+<script src="/static/vendor/chart-4.4.0.umd.min.js"></script>
+<style>
+  :root {
+    --bg:#eef1f5; --surface:#ffffff; --surface-2:#f9fafb; --surface-3:#f3f4f6;
+    --border:#e5e7eb; --border-strong:#d1d5db;
+    --text:#111827; --text-dim:#4b5563; --text-faint:#6b7280;
+    --brand:#6d5ae6; --brand-2:#5b4bd6; --brand-3:#6d5ae6;
+  }
+  [x-cloak] { display:none !important; }
+  * { -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; }
+  body {
+    background:var(--bg); color:var(--text);
+    font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,'Noto Sans',sans-serif;
+    background-image:
+      radial-gradient(900px circle at 15% -10%, rgba(99,102,241,0.10), transparent 55%),
+      radial-gradient(700px circle at 95% 0%,  rgba(129,140,248,0.06), transparent 45%);
+    background-attachment:fixed;
+  }
+  code, .font-mono, [class*="font-mono"] { font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace; }
+
+  .card {
+    background:linear-gradient(180deg, var(--surface) 0%, #ffffff 100%);
+    border:1px solid var(--border); border-radius:16px;
+    box-shadow:0 1px 2px rgba(17,24,39,0.06), 0 12px 32px -20px rgba(17,24,39,0.10);
+    transition:border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+  }
+  .card:hover { border-color:var(--border-strong); }
+  /* Stat cards get a lift + top accent; tag any 2-4 col grid card as a stat. */
+  .stat-card { position:relative; overflow:hidden; }
+  .stat-card::before {
+    content:""; position:absolute; inset:0 0 auto 0; height:2px;
+    background:linear-gradient(90deg, var(--accent,#5b4bd6), transparent 70%);
+    opacity:.9;
+  }
+  .stat-card:hover { transform:translateY(-2px); box-shadow:0 1px 2px rgba(17,24,39,0.06), 0 18px 40px -22px rgba(17,24,39,0.12); }
+
+  /* Status/action badges — colors per class; base shape from Tailwind on the span. */
+  .badge-block    { background:rgba(248,113,113,0.12); color:#dc2626; border:1px solid rgba(248,113,113,0.22); }
+  .badge-mask     { background:rgba(250,204,21,0.12);  color:#ca8a04; border:1px solid rgba(250,204,21,0.22); }
+  .badge-skip     { background:rgba(96,165,250,0.12);  color:#2563eb; border:1px solid rgba(96,165,250,0.22); }
+  .badge-keys-only{ background:rgba(52,211,153,0.12);  color:#059669; border:1px solid rgba(52,211,153,0.22); }
+  .badge-let-go   { background:rgba(148,163,184,0.12); color:#4b5563; border:1px solid rgba(148,163,184,0.20); }
+  .badge-allow    { background:rgba(74,222,128,0.12);  color:#16a34a; border:1px solid rgba(74,222,128,0.22); }
+
+  /* Tab bar — solid black active pill */
+  .tab-active   { background:#111827; color:#ffffff; box-shadow:0 1px 2px rgba(17,24,39,0.15); }
+  .tab-inactive { color:var(--text-faint); }
+  .tab-inactive:hover { color:var(--text); background:rgba(17,24,39,0.05); }
+
+  ::-webkit-scrollbar { width:8px; height:8px; }
+  ::-webkit-scrollbar-track { background:transparent; }
+  ::-webkit-scrollbar-thumb { background:#cbd0da; border-radius:99px; border:2px solid var(--bg); }
+  ::-webkit-scrollbar-thumb:hover { background:#b8bece; }
+
+  .data-type-chip {
+    display:inline-flex; align-items:center; gap:5px;
+    padding:2px 10px; border-radius:99px; font-size:0.72rem; font-weight:600;
+    border:1px solid rgba(129,140,248,0.28); color:var(--brand-3); background:rgba(129,140,248,0.10);
+  }
+  .stat-value { font-size:2.1rem; font-weight:800; line-height:1; letter-spacing:-0.02em; font-variant-numeric:tabular-nums; }
+
+  /* Inputs / selects — consistent dark treatment + focus ring */
+  input, select, textarea { color-scheme:dark; }
+  input:focus, select:focus, textarea:focus { outline:none; border-color:var(--brand-2)!important; box-shadow:0 0 0 3px rgba(99,102,241,0.18); }
+  table thead th { position:sticky; top:0; background:rgba(255,255,255,0.92); backdrop-filter:blur(6px); z-index:1; }
+  tbody tr { transition:background .12s ease; }
+</style>
+</head>
+<body x-data="app()" x-init="init()" x-cloak>
+
+<!-- ── Header ──────────────────────────────────────────────────────────── -->
+<header class="px-6 py-3.5 flex items-center justify-between sticky top-0 z-30"
+  style="background:rgba(255,255,255,0.82); backdrop-filter:blur(12px); border-bottom:1px solid var(--border);">
+  <div class="flex items-center gap-3">
+    <div class="w-9 h-9 rounded-xl flex items-center justify-center shadow-lg"
+      style="background:linear-gradient(135deg,#6d5ae6,#5b4bd6); box-shadow:0 6px 18px -6px rgba(99,102,241,0.7)">
+      <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+          d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+      </svg>
+    </div>
+    <div class="flex items-baseline gap-2.5">
+      <span class="font-bold text-[#111827] text-lg tracking-tight">Jarvis Guardian</span>
+      <span class="text-xs px-2 py-0.5 rounded-full" style="background:rgba(129,140,248,0.12);color:var(--brand-3);border:1px solid rgba(129,140,248,0.22);">Security Dashboard</span>
+    </div>
+  </div>
+  <div class="flex items-center gap-3">
+    <div class="text-xs text-[var(--text-faint)] hidden sm:flex items-center gap-1.5">
+      <span class="w-1.5 h-1.5 rounded-full" :class="loading ? 'bg-amber-400 animate-pulse' : 'bg-emerald-400'"></span>
+      <span x-text="'Updated ' + lastRefresh"></span>
+    </div>
+    <button @click="loadAll()"
+      class="px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-2 transition"
+      style="background:var(--surface-2); border:1px solid var(--border);"
+      :class="loading ? 'opacity-50 cursor-wait' : 'hover:border-indigo-500 hover:text-[#5b4bd6]'">
+      <svg class="w-4 h-4" :class="loading ? 'animate-spin' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+      </svg>
+      Refresh
+    </button>
+    <a href="/download"
+      class="px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-2 transition text-white hover:opacity-90"
+      style="background:linear-gradient(135deg,#5b4bd6,#6d5ae6);">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/></svg>
+      Get the app
+    </a>
+    <!-- Current user + logout -->
+    <div class="flex items-center gap-2.5 ml-1">
+      <div class="flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full text-sm" style="background:var(--surface-2);border:1px solid var(--border);">
+        <div class="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold text-white"
+          style="background:linear-gradient(135deg,#6d5ae6,#5b4bd6);" x-text="(currentUser.username||'?')[0].toUpperCase()"></div>
+        <span class="text-[var(--text-dim)]" x-text="currentUser.username || '...'"></span>
+        <span x-show="currentUser.role==='admin'"
+          class="px-1.5 py-0.5 rounded text-[0.65rem] font-semibold uppercase tracking-wide" style="background:rgba(129,140,248,0.15);color:var(--brand-3);">admin</span>
+      </div>
+      <button @click="doLogout()"
+        class="px-3 py-1.5 rounded-lg text-sm font-medium text-[var(--text-faint)] hover:text-red-600 transition"
+        style="background:var(--surface-2);border:1px solid var(--border);">
+        Sign out
+      </button>
+    </div>
+  </div>
+</header>
+
+<!-- ── Tab bar ──────────────────────────────────────────────────────────── -->
+<nav class="px-6 flex gap-1.5 py-2 sticky top-[61px] z-20"
+  style="background:rgba(255,255,255,0.82); backdrop-filter:blur(12px); border-bottom:1px solid var(--border);">
+  <template x-for="t in tabs" :key="t.id">
+    <button @click="selectTab(t.id)"
+      x-show="!t.adminOnly || currentUser.role==='admin'"
+      class="px-4 py-2 text-sm font-medium rounded-lg transition"
+      :class="activeTab===t.id ? 'tab-active' : 'tab-inactive'"
+      x-text="t.label">
+    </button>
+  </template>
+</nav>
+
+<main class="p-6 max-w-7xl mx-auto">
+
+  <!-- ── OVERVIEW ──────────────────────────────────────────────────────── -->
+  <div x-show="activeTab==='overview'">
+
+    <!-- Stat cards -->
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+      <template x-for="s in stats" :key="s.label">
+        <div class="card stat-card p-5" :style="'--accent:'+s.color">
+          <div class="text-[var(--text-faint)] text-xs font-semibold uppercase tracking-wider mb-2.5" x-text="s.label"></div>
+          <div class="stat-value" :style="'color:'+s.color" x-text="s.value"></div>
+        </div>
+      </template>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+      <!-- Events over time -->
+      <div class="card p-5">
+        <div class="text-sm font-semibold text-[#4b5563] mb-4">Events Over Time</div>
+        <canvas id="chartDay" height="180"></canvas>
+      </div>
+      <!-- By data type -->
+      <div class="card p-5">
+        <div class="text-sm font-semibold text-[#4b5563] mb-4">Detections by Type</div>
+        <canvas id="chartType" height="180"></canvas>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- By source -->
+      <div class="card p-5">
+        <div class="text-sm font-semibold text-[#4b5563] mb-4">Events by IDE</div>
+        <canvas id="chartSource" height="160"></canvas>
+      </div>
+      <!-- By action -->
+      <div class="card p-5">
+        <div class="text-sm font-semibold text-[#4b5563] mb-4">Actions Taken</div>
+        <canvas id="chartAction" height="160"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── INCIDENTS ─────────────────────────────────────────────────────── -->
+  <div x-show="activeTab==='incidents'">
+
+    <!-- Filters -->
+    <div class="flex flex-wrap gap-3 mb-5">
+      <select x-model="incFilter.source" @change="loadIncidents()"
+        class="bg-[#f9fafb] border border-[#e5e7eb] rounded-lg px-3 py-2 text-sm text-[#111827] focus:outline-none focus:border-indigo-500">
+        <option value="">All IDEs</option>
+        <option value="claude_code">Claude Code</option>
+        <option value="cursor">Cursor</option>
+        <option value="codex_cli">Codex CLI</option>
+      </select>
+      <select x-model="incFilter.action" @change="loadIncidents()"
+        class="bg-[#f9fafb] border border-[#e5e7eb] rounded-lg px-3 py-2 text-sm text-[#111827] focus:outline-none focus:border-indigo-500">
+        <option value="">All Actions</option>
+        <option value="block">Block</option>
+        <option value="mask-send">Mask & Send</option>
+        <option value="auto-mask">Auto Mask</option>
+        <option value="skip">Skip</option>
+        <option value="keys-only">Keys Only</option>
+      </select>
+      <select x-model="incFilter.data_type" @change="loadIncidents()"
+        class="bg-[#f9fafb] border border-[#e5e7eb] rounded-lg px-3 py-2 text-sm text-[#111827] focus:outline-none focus:border-indigo-500">
+        <option value="">All Types</option>
+        <option value="API Key">API Key</option>
+        <option value="Password">Password</option>
+        <option value="Bearer Token">Bearer Token</option>
+        <option value="SSH Private Key">SSH Private Key</option>
+        <option value="AWS Credential">AWS Credential</option>
+        <option value="Secret">Secret</option>
+        <option value="Private Key">Private Key</option>
+        <option value="High-entropy Token">High-entropy Token</option>
+        <option value="Sensitive File">Sensitive File</option>
+        <option value="Policy Violation">Policy Violation</option>
+      </select>
+      <div class="ml-auto text-[#6b7280] text-sm self-center" x-text="incidents.length + ' events'"></div>
+    </div>
+
+    <!-- Table -->
+    <div class="card overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="border-b border-[#e5e7eb] text-[#6b7280] text-xs uppercase tracking-wider">
+              <th class="text-left px-4 py-3 font-semibold">Time</th>
+              <th class="text-left px-4 py-3 font-semibold">Machine / User</th>
+              <th class="text-left px-4 py-3 font-semibold">IDE</th>
+              <th class="text-left px-4 py-3 font-semibold">Hook</th>
+              <th class="text-left px-4 py-3 font-semibold">Data Type Detected</th>
+              <th class="text-left px-4 py-3 font-semibold">Action</th>
+              <th class="text-left px-4 py-3 font-semibold">File</th>
+            </tr>
+          </thead>
+          <tbody>
+            <template x-if="incidents.length === 0">
+              <tr><td colspan="7" class="text-center py-12 text-[#6b7280]">No incidents yet. Guardian will POST events here as they occur.</td></tr>
+            </template>
+            <template x-for="inc in incidents" :key="inc.id">
+              <tr class="border-b border-[#f3f4f6] hover:bg-[#f3f4f6] transition">
+                <td class="px-4 py-3 text-[#6b7280] whitespace-nowrap font-mono text-xs" x-text="fmtTime(inc.ts)"></td>
+                <td class="px-4 py-3">
+                  <div class="text-[#111827] text-xs font-medium" x-text="inc.hostname || '—'"></div>
+                  <div class="text-[#6b7280] text-xs" x-text="inc.username || ''"></div>
+                </td>
+                <td class="px-4 py-3">
+                  <span class="text-[#4b5563]" x-text="fmtSource(inc.source)"></span>
+                </td>
+                <td class="px-4 py-3 text-[#6b7280] text-xs font-mono" x-text="inc.hook"></td>
+                <td class="px-4 py-3">
+                  <span class="data-type-chip" x-text="inc.data_type || '—'"></span>
+                </td>
+                <td class="px-4 py-3">
+                  <span class="px-2 py-0.5 rounded text-xs font-semibold"
+                    :class="actionClass(inc.action)"
+                    x-text="inc.action"></span>
+                </td>
+                <td class="px-4 py-3 text-[#6b7280] font-mono text-xs max-w-xs truncate"
+                  :title="inc.file_path"
+                  x-text="inc.file_path ? inc.file_path.split('/').pop() : '—'"></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── PII ───────────────────────────────────────────────────────────── -->
+  <div x-show="activeTab==='pii'">
+
+    <!-- Org toggle + stats -->
+    <div class="card p-5 mb-5 flex items-center justify-between">
+      <div>
+        <div class="text-sm font-semibold text-[#111827]">PII Detection & Anonymisation — Organisation</div>
+        <div class="text-xs text-[#6b7280] mt-1">
+          When ON, every query, attached file, and tool/MCP result is scanned for PII and anonymised
+          (contextual, format-preserving) before reaching the model; replies are de-anonymised on the way back.
+          When OFF, PII calls return pass-through with no LLM calls.
+        </div>
+      </div>
+      <button x-show="currentUser.role==='admin'" @click="togglePii()"
+        class="px-4 py-2 rounded-lg text-sm font-semibold transition hover:opacity-90"
+        :class="piiEnabled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'"
+        x-text="piiEnabled ? 'Enabled (click to disable for org)' : 'Disabled for org (click to enable)'">
+      </button>
+      <span x-show="currentUser.role!=='admin'"
+        class="px-3 py-1.5 rounded-lg text-xs font-semibold"
+        :class="piiEnabled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'"
+        x-text="piiEnabled ? 'Enabled' : 'Disabled'"></span>
+    </div>
+
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+      <div class="card stat-card p-5" style="--accent:#6d5ae6">
+        <div class="text-[var(--text-faint)] text-xs font-semibold uppercase tracking-wider mb-2.5">Anonymise Requests</div>
+        <div class="stat-value" style="color:#6d5ae6" x-text="piiStats.total_requests || 0"></div>
+      </div>
+      <div class="card stat-card p-5" style="--accent:#ca8a04">
+        <div class="text-[var(--text-faint)] text-xs font-semibold uppercase tracking-wider mb-2.5">Unique Entities</div>
+        <div class="stat-value" style="color:#ca8a04" x-text="piiStats.total_entities || 0"></div>
+      </div>
+      <div class="card stat-card p-5" style="--accent:#059669">
+        <div class="text-[var(--text-faint)] text-xs font-semibold uppercase tracking-wider mb-2.5">Replies De-anonymised</div>
+        <div class="stat-value" style="color:#059669" x-text="piiStats.total_deanonymized || 0"></div>
+      </div>
+      <div class="card stat-card p-5" style="--accent:#dc2626">
+        <div class="text-[var(--text-faint)] text-xs font-semibold uppercase tracking-wider mb-2.5">Incomplete</div>
+        <div class="stat-value" style="color:#dc2626" x-text="piiStats.failed || 0"></div>
+      </div>
+    </div>
+
+    <!-- Filters -->
+    <div class="flex flex-wrap gap-3 mb-5">
+      <select x-model="piiFilter.kind" @change="loadPii()"
+        class="bg-[#f9fafb] border border-[#e5e7eb] rounded-lg px-3 py-2 text-sm text-[#111827] focus:outline-none focus:border-indigo-500">
+        <option value="">All Kinds</option>
+        <option value="anonymize">Anonymise</option>
+        <option value="deanonymize">De-anonymise</option>
+      </select>
+      <input x-model.lazy="piiFilter.username" @change="loadPii()" placeholder="Filter by user…"
+        class="bg-[#f9fafb] border border-[#e5e7eb] rounded-lg px-3 py-2 text-sm text-[#111827] focus:outline-none focus:border-indigo-500 w-44"/>
+      <div class="ml-auto flex items-center gap-3">
+        <div class="text-[#6b7280] text-sm" x-text="piiEvents.length + ' requests'"></div>
+        <!-- The table below shows types and counts only, never values. To see
+             what actually happens to a piece of text — and to check that
+             de-anonymisation puts it back — run one through this page. -->
+        <a href="/pii-playground"
+          class="px-4 py-2 rounded-lg text-sm font-semibold text-white transition hover:opacity-90"
+          style="background:#5b4bd6;">Test scan / anonymise / de-anonymise</a>
+      </div>
+    </div>
+
+    <!-- Table: entity TYPES and unique counts only — never values -->
+    <div class="card overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="border-b border-[#e5e7eb] text-[#6b7280] text-xs uppercase tracking-wider">
+              <th class="text-left px-4 py-3 font-semibold">Time</th>
+              <th class="text-left px-4 py-3 font-semibold">User</th>
+              <th class="text-left px-4 py-3 font-semibold">IDE</th>
+              <th class="text-left px-4 py-3 font-semibold">Kind</th>
+              <th class="text-left px-4 py-3 font-semibold">Entity Types (unique)</th>
+              <th class="text-left px-4 py-3 font-semibold">Total</th>
+              <th class="text-left px-4 py-3 font-semibold">Chunks</th>
+              <th class="text-left px-4 py-3 font-semibold">Restored</th>
+              <th class="text-left px-4 py-3 font-semibold">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <template x-if="piiEvents.length === 0">
+              <tr><td colspan="9" class="text-center py-12 text-[#6b7280]">No PII activity yet. Anonymise and de-anonymise requests will appear here.</td></tr>
+            </template>
+            <template x-for="e in piiEvents" :key="e.id">
+              <tr class="border-b border-[#f3f4f6] hover:bg-[#f3f4f6] transition">
+                <td class="px-4 py-3 text-[#6b7280] whitespace-nowrap font-mono text-xs" x-text="fmtTime(e.ts)"></td>
+                <td class="px-4 py-3 text-[#111827] text-xs font-medium" x-text="e.username || '—'"></td>
+                <td class="px-4 py-3"><span class="text-[#4b5563]" x-text="fmtSource(e.source)"></span></td>
+                <td class="px-4 py-3">
+                  <span class="px-2 py-0.5 rounded text-xs font-semibold"
+                    :class="e.kind==='anonymize' ? 'badge-mask' : 'badge-keys-only'"
+                    x-text="e.kind==='anonymize' ? 'anonymise' : 'de-anonymise'"></span>
+                </td>
+                <td class="px-4 py-3">
+                  <template x-if="Object.keys(e.type_counts||{}).length === 0">
+                    <span class="text-[#6b7280] text-xs">—</span>
+                  </template>
+                  <div class="flex flex-wrap gap-1">
+                    <template x-for="[t,n] in Object.entries(e.type_counts||{})" :key="t">
+                      <span class="data-type-chip"><span x-text="t"></span><span class="opacity-60" x-text="'×'+n"></span></span>
+                    </template>
+                  </div>
+                </td>
+                <td class="px-4 py-3 text-[#6d5ae6] font-semibold" x-text="e.total_unique"></td>
+                <td class="px-4 py-3 text-[#6b7280]" x-text="e.kind==='anonymize' ? e.chunk_count : '—'"></td>
+                <td class="px-4 py-3 text-[#059669] font-semibold" x-text="e.kind==='deanonymize' ? e.replaced_count : '—'"></td>
+                <td class="px-4 py-3">
+                  <span class="px-2 py-0.5 rounded text-xs font-semibold"
+                    :class="e.success ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-600'"
+                    x-text="e.success ? 'all anonymised' : 'incomplete'"></span>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── URLs ──────────────────────────────────────────────────────────── -->
+  <div x-show="activeTab==='urls'">
+
+    <!-- Org toggle + stats -->
+    <div class="card p-5 mb-5 flex items-center justify-between">
+      <div>
+        <div class="text-sm font-semibold text-[#111827]">Download / URL Guard — Organisation</div>
+        <div class="text-xs text-[#6b7280] mt-1">
+          When ON, shell commands that fetch from the network (curl/wget/git + package managers)
+          are checked against the whitelist below. A non-whitelisted host asks the user to stop or
+          proceed. Whitelisted hosts pass silently. When OFF, all downloads pass with no check.
+        </div>
+      </div>
+      <button x-show="currentUser.role==='admin'" @click="toggleUrl()"
+        class="px-4 py-2 rounded-lg text-sm font-semibold transition hover:opacity-90"
+        :class="urlEnabled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'"
+        x-text="urlEnabled ? 'Enabled (click to disable for org)' : 'Disabled for org (click to enable)'">
+      </button>
+      <span x-show="currentUser.role!=='admin'"
+        class="px-3 py-1.5 rounded-lg text-xs font-semibold"
+        :class="urlEnabled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'"
+        x-text="urlEnabled ? 'Enabled' : 'Disabled'"></span>
+    </div>
+
+    <div class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
+      <div class="card stat-card p-5" style="--accent:#6d5ae6"><div class="text-[var(--text-faint)] text-xs font-semibold uppercase tracking-wider mb-2.5">Whitelist</div><div class="stat-value" style="color:#6d5ae6" x-text="urlStats.whitelist_size || 0"></div></div>
+      <div class="card stat-card p-5" style="--accent:#16a34a"><div class="text-[var(--text-faint)] text-xs font-semibold uppercase tracking-wider mb-2.5">Allowed</div><div class="stat-value" style="color:#16a34a" x-text="urlStats.allowed || 0"></div></div>
+      <div class="card stat-card p-5" style="--accent:#ca8a04"><div class="text-[var(--text-faint)] text-xs font-semibold uppercase tracking-wider mb-2.5">Prompted</div><div class="stat-value" style="color:#ca8a04" x-text="urlStats.prompted || 0"></div></div>
+      <div class="card stat-card p-5" style="--accent:#ea580c"><div class="text-[var(--text-faint)] text-xs font-semibold uppercase tracking-wider mb-2.5">Proceeded</div><div class="stat-value" style="color:#ea580c" x-text="urlStats.proceeded || 0"></div></div>
+      <div class="card stat-card p-5" style="--accent:#dc2626"><div class="text-[var(--text-faint)] text-xs font-semibold uppercase tracking-wider mb-2.5">Stopped</div><div class="stat-value" style="color:#dc2626" x-text="urlStats.stopped || 0"></div></div>
+    </div>
+
+    <!-- Whitelist management (admin) -->
+    <div class="card p-5 mb-6">
+      <div class="text-sm font-semibold text-[#4b5563] mb-1">Whitelist</div>
+      <div class="text-xs text-[#6b7280] mb-4">Entries match by host — a bare domain covers subdomains and any scheme;
+        <span class="font-mono">scheme://host</span> pins the scheme; <span class="font-mono">scheme://ip</span> matches that IP exactly. Never path-exact.</div>
+      <form x-show="currentUser.role==='admin'" @submit.prevent="addUrlEntry()" class="flex flex-wrap gap-3 items-end mb-4">
+        <div>
+          <label class="block text-xs text-[#6b7280] mb-1">Entry</label>
+          <input x-model="newUrlEntry.entry" required placeholder="github.com | https://internal.corp | https://10.0.0.5"
+            class="px-3 py-2 rounded-lg text-sm text-[#111827] focus:outline-none focus:ring-2 focus:ring-indigo-500 w-96"
+            style="background:#f9fafb;border:1px solid #e5e7eb;"/>
+        </div>
+        <div>
+          <label class="block text-xs text-[#6b7280] mb-1">Note (optional)</label>
+          <input x-model="newUrlEntry.note" placeholder="why"
+            class="px-3 py-2 rounded-lg text-sm text-[#111827] focus:outline-none focus:ring-2 focus:ring-indigo-500 w-48"
+            style="background:#f9fafb;border:1px solid #e5e7eb;"/>
+        </div>
+        <button type="submit" class="px-4 py-2 rounded-lg text-sm font-semibold text-white transition hover:opacity-90"
+          style="background:linear-gradient(135deg,#5b4bd6,#6d5ae6);">Add</button>
+      </form>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="border-b border-[#e5e7eb] text-[#6b7280] text-xs uppercase tracking-wider">
+              <th class="text-left px-3 py-2 font-semibold">Entry</th>
+              <th class="text-left px-3 py-2 font-semibold">Note</th>
+              <th class="text-left px-3 py-2 font-semibold">Added By</th>
+              <th class="text-left px-3 py-2 font-semibold">Added</th>
+              <th class="text-left px-3 py-2 font-semibold"></th>
+            </tr>
+          </thead>
+          <tbody>
+            <template x-if="urlWhitelist.length === 0">
+              <tr><td colspan="5" class="text-center py-8 text-[#6b7280]">No whitelist entries.</td></tr>
+            </template>
+            <template x-for="w in urlWhitelist" :key="w.id">
+              <tr class="border-b border-[#f3f4f6] hover:bg-[#f3f4f6] transition">
+                <td class="px-3 py-2 font-mono text-[#6d5ae6]" x-text="w.entry"></td>
+                <td class="px-3 py-2 text-[#4b5563] text-xs" x-text="w.note || '—'"></td>
+                <td class="px-3 py-2 text-[#6b7280] text-xs" x-text="w.created_by || '—'"></td>
+                <td class="px-3 py-2 text-[#6b7280] font-mono text-xs" x-text="fmtTime(w.created_at)"></td>
+                <td class="px-3 py-2">
+                  <button x-show="currentUser.role==='admin'" @click="deleteUrlEntry(w)"
+                    class="px-2 py-1 rounded text-xs font-medium transition hover:opacity-80"
+                    style="background:#fee2e2;color:#dc2626;">Remove</button>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Events -->
+    <div class="flex flex-wrap gap-3 mb-4">
+      <select x-model="urlFilter.action" @change="loadUrls()"
+        class="bg-[#f9fafb] border border-[#e5e7eb] rounded-lg px-3 py-2 text-sm text-[#111827] focus:outline-none focus:border-indigo-500">
+        <option value="">All Decisions</option>
+        <option value="allow">Allowed (whitelisted)</option>
+        <option value="ask">Prompted</option>
+        <option value="proceed">Proceeded</option>
+        <option value="stop">Stopped</option>
+      </select>
+      <div class="ml-auto text-[#6b7280] text-sm self-center" x-text="urlEvents.length + ' events'"></div>
+    </div>
+    <div class="card overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="border-b border-[#e5e7eb] text-[#6b7280] text-xs uppercase tracking-wider">
+              <th class="text-left px-4 py-3 font-semibold">Time</th>
+              <th class="text-left px-4 py-3 font-semibold">User</th>
+              <th class="text-left px-4 py-3 font-semibold">IDE</th>
+              <th class="text-left px-4 py-3 font-semibold">Host</th>
+              <th class="text-left px-4 py-3 font-semibold">URL</th>
+              <th class="text-left px-4 py-3 font-semibold">Tool</th>
+              <th class="text-left px-4 py-3 font-semibold">Decision</th>
+            </tr>
+          </thead>
+          <tbody>
+            <template x-if="urlEvents.length === 0">
+              <tr><td colspan="7" class="text-center py-12 text-[#6b7280]">No URL activity yet.</td></tr>
+            </template>
+            <template x-for="e in urlEvents" :key="e.id">
+              <tr class="border-b border-[#f3f4f6] hover:bg-[#f3f4f6] transition">
+                <td class="px-4 py-3 text-[#6b7280] whitespace-nowrap font-mono text-xs" x-text="fmtTime(e.ts)"></td>
+                <td class="px-4 py-3 text-[#111827] text-xs" x-text="e.username || '—'"></td>
+                <td class="px-4 py-3"><span class="text-[#4b5563]" x-text="fmtSource(e.source)"></span></td>
+                <td class="px-4 py-3 font-mono text-[#6d5ae6] text-xs" x-text="e.host || '—'"></td>
+                <td class="px-4 py-3 font-mono text-[#6b7280] text-xs max-w-xs truncate" :title="e.url" x-text="e.url || '—'"></td>
+                <td class="px-4 py-3 text-[#6b7280] text-xs font-mono" x-text="e.tool || '—'"></td>
+                <td class="px-4 py-3">
+                  <span class="px-2 py-0.5 rounded text-xs font-semibold" :class="urlActionClass(e.action)" x-text="urlActionLabel(e.action)"></span>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── AGENTS ────────────────────────────────────────────────────────── -->
+  <div x-show="activeTab==='agents'">
+    <div class="card overflow-hidden">
+      <div class="px-5 py-4 border-b border-[#e5e7eb]">
+        <div class="text-sm font-semibold text-[#4b5563]">Connected IDE Agents</div>
+        <div class="text-xs text-[#6b7280] mt-0.5">Registered when Jarvis Guardian first fires a hook</div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="border-b border-[#e5e7eb] text-[#6b7280] text-xs uppercase tracking-wider">
+              <th class="text-left px-5 py-3 font-semibold">Agent / IDE</th>
+              <th class="text-left px-5 py-3 font-semibold">First Seen</th>
+              <th class="text-left px-5 py-3 font-semibold">Last Active</th>
+              <th class="text-left px-5 py-3 font-semibold">Total Events</th>
+              <th class="text-left px-5 py-3 font-semibold">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <template x-if="agents.length === 0">
+              <tr><td colspan="5" class="text-center py-12 text-[#6b7280]">No agents registered yet.</td></tr>
+            </template>
+            <template x-for="a in agents" :key="a.agent_id">
+              <tr class="border-b border-[#f3f4f6] hover:bg-[#f3f4f6] transition">
+                <td class="px-5 py-4">
+                  <div class="flex items-center gap-3">
+                    <div class="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold"
+                      :style="agentColor(a.agent_id)">
+                      <span x-text="agentIcon(a.agent_id)"></span>
+                    </div>
+                    <div>
+                      <div class="font-medium text-[#111827]" x-text="a.display || a.agent_id"></div>
+                      <div class="text-xs text-[#6b7280]" x-text="a.agent_id"></div>
+                    </div>
+                  </div>
+                </td>
+                <td class="px-5 py-4 text-[#6b7280] font-mono text-xs" x-text="fmtTime(a.first_seen)"></td>
+                <td class="px-5 py-4 text-[#6b7280] font-mono text-xs" x-text="fmtTime(a.last_seen)"></td>
+                <td class="px-5 py-4 text-[#6d5ae6] font-semibold" x-text="a.call_count"></td>
+                <td class="px-5 py-4">
+                  <span class="px-2 py-0.5 rounded text-xs font-semibold"
+                    :class="isRecent(a.last_seen) ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'"
+                    x-text="isRecent(a.last_seen) ? 'Active' : 'Idle'">
+                  </span>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── MACHINES ─────────────────────────────────────────────────────── -->
+  <div x-show="activeTab==='machines'">
+    <div class="card overflow-hidden">
+      <div class="px-5 py-4 border-b border-[#e5e7eb]">
+        <div class="text-sm font-semibold text-[#4b5563]">Machines</div>
+        <div class="text-xs text-[#6b7280] mt-0.5">Hostname and OS user collected from each machine running Guardian — no login, no email, no IP</div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="border-b border-[#e5e7eb] text-[#6b7280] text-xs uppercase tracking-wider">
+              <th class="text-left px-5 py-3 font-semibold">Hostname</th>
+              <th class="text-left px-5 py-3 font-semibold">OS User</th>
+              <th class="text-left px-5 py-3 font-semibold">First Seen</th>
+              <th class="text-left px-5 py-3 font-semibold">Last Active</th>
+              <th class="text-left px-5 py-3 font-semibold">Total Events</th>
+              <th class="text-left px-5 py-3 font-semibold">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <template x-if="machines.length === 0">
+              <tr><td colspan="6" class="text-center py-12 text-[#6b7280]">No machines registered yet.</td></tr>
+            </template>
+            <template x-for="m in machines" :key="m.hostname">
+              <tr class="border-b border-[#f3f4f6] hover:bg-[#f3f4f6] transition">
+                <td class="px-5 py-4">
+                  <div class="flex items-center gap-3">
+                    <div class="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold"
+                      style="background:#f9fafb; border:1px solid #e5e7eb; color:#6d5ae6;">
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                          d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+                      </svg>
+                    </div>
+                    <div class="font-medium text-[#111827] font-mono text-sm" x-text="m.hostname"></div>
+                  </div>
+                </td>
+                <td class="px-5 py-4 text-[#4b5563] font-mono text-sm" x-text="m.username || '—'"></td>
+                <td class="px-5 py-4 text-[#6b7280] font-mono text-xs" x-text="fmtTime(m.first_seen)"></td>
+                <td class="px-5 py-4 text-[#6b7280] font-mono text-xs" x-text="fmtTime(m.last_seen)"></td>
+                <td class="px-5 py-4 text-[#6d5ae6] font-semibold" x-text="m.event_count"></td>
+                <td class="px-5 py-4">
+                  <span class="px-2 py-0.5 rounded text-xs font-semibold"
+                    :class="isRecent(m.last_seen) ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'"
+                    x-text="isRecent(m.last_seen) ? 'Active' : 'Idle'">
+                  </span>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── USERS ────────────────────────────────────────────────────────── -->
+  <div x-show="activeTab==='users'">
+
+    <!-- Global Guardian enablement -->
+    <div class="card p-5 mb-5 flex items-center justify-between">
+      <div>
+        <div class="text-sm font-semibold text-[#111827]">Jarvis Guardian — Global</div>
+        <div class="text-xs text-[#6b7280] mt-1">
+          When ON, Guardian scans every request for all users. When OFF, all requests are bypassed (returned non-sensitive) with no LLM calls.
+        </div>
+      </div>
+      <button @click="toggleGlobal()"
+        class="px-4 py-2 rounded-lg text-sm font-semibold transition hover:opacity-90"
+        :class="globalEnabled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'"
+        x-text="globalEnabled ? 'Enabled (click to disable for everyone)' : 'Disabled for everyone (click to enable)'">
+      </button>
+    </div>
+
+    <!-- Create user form -->
+    <div class="card p-5 mb-5">
+      <div class="text-sm font-semibold text-[#4b5563] mb-4">Create User</div>
+      <form @submit.prevent="createUser()" class="flex flex-wrap gap-3 items-end">
+        <div>
+          <label class="block text-xs text-[#6b7280] mb-1">Username</label>
+          <input x-model="newUser.username" required placeholder="username"
+            class="px-3 py-2 rounded-lg text-sm text-[#111827] focus:outline-none focus:ring-2 focus:ring-indigo-500 w-40"
+            style="background:#f9fafb;border:1px solid #e5e7eb;"/>
+        </div>
+        <div>
+          <label class="block text-xs text-[#6b7280] mb-1">Password (min 8)</label>
+          <input x-model="newUser.password" type="password" required minlength="8" placeholder="••••••••"
+            class="px-3 py-2 rounded-lg text-sm text-[#111827] focus:outline-none focus:ring-2 focus:ring-indigo-500 w-40"
+            style="background:#f9fafb;border:1px solid #e5e7eb;"/>
+        </div>
+        <div>
+          <label class="block text-xs text-[#6b7280] mb-1">Role</label>
+          <select x-model="newUser.role"
+            class="px-3 py-2 rounded-lg text-sm text-[#111827] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            style="background:#f9fafb;border:1px solid #e5e7eb;">
+            <option value="viewer">Viewer</option>
+            <option value="admin">Admin</option>
+          </select>
+        </div>
+        <button type="submit"
+          class="px-4 py-2 rounded-lg text-sm font-semibold text-white transition hover:opacity-90"
+          style="background:linear-gradient(135deg,#5b4bd6,#6d5ae6);">
+          Create
+        </button>
+        <span x-show="userMsg" class="text-sm" :class="userMsgOk ? 'text-emerald-700' : 'text-red-600'" x-text="userMsg"></span>
+      </form>
+    </div>
+
+    <!-- Users table -->
+    <div class="card overflow-hidden">
+      <div class="px-5 py-4 border-b border-[#e5e7eb]">
+        <div class="text-sm font-semibold text-[#4b5563]">All Users</div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="border-b border-[#e5e7eb] text-[#6b7280] text-xs uppercase tracking-wider">
+              <th class="text-left px-5 py-3">Username</th>
+              <th class="text-left px-5 py-3">Role</th>
+              <th class="text-left px-5 py-3">Status</th>
+              <th class="text-left px-5 py-3">API Key</th>
+              <th class="text-left px-5 py-3">Guardian</th>
+              <th class="text-left px-5 py-3">Last Login</th>
+              <th class="text-left px-5 py-3">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <template x-if="users.length===0">
+              <tr><td colspan="7" class="text-center py-10 text-[#6b7280]">No users yet.</td></tr>
+            </template>
+            <template x-for="u in users" :key="u.id">
+              <tr class="border-b border-[#f3f4f6] hover:bg-[#f3f4f6] transition">
+                <td class="px-5 py-3">
+                  <div class="flex items-center gap-2">
+                    <div class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold"
+                      style="background:#5b4bd6;color:white;"
+                      x-text="u.username[0].toUpperCase()"></div>
+                    <span class="text-[#111827] font-medium" x-text="u.username"></span>
+                    <span x-show="u.must_change_password"
+                      class="px-1.5 py-0.5 rounded text-xs" style="background:#fef3c7;color:#b45309;">
+                      pw reset
+                    </span>
+                    <span x-show="u.id === currentUser.id"
+                      class="px-1.5 py-0.5 rounded text-xs" style="background:#ede9fe;color:#6d5ae6;">
+                      you
+                    </span>
+                  </div>
+                </td>
+                <td class="px-5 py-3">
+                  <span class="px-2 py-0.5 rounded text-xs font-semibold"
+                    :class="u.role==='admin' ? 'bg-[#ede9fe] text-[#6d5ae6]' : 'bg-[#dcfce7] text-[#16a34a]'"
+                    x-text="u.role"></span>
+                </td>
+                <td class="px-5 py-3">
+                  <span class="px-2 py-0.5 rounded text-xs font-semibold"
+                    :class="u.is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'"
+                    x-text="u.is_active ? 'Active' : 'Disabled'"></span>
+                </td>
+                <td class="px-5 py-3">
+                  <template x-if="u.api_key">
+                    <div class="text-xs">
+                      <span class="font-mono text-[#4b5563]" x-text="u.api_key.key_prefix + '…'"></span>
+                      <span class="ml-2 px-1.5 py-0.5 rounded"
+                        :class="u.api_key.valid ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-600'"
+                        x-text="u.api_key.valid ? 'valid' : 'expired'"></span>
+                      <div class="text-[#6b7280] mt-1" x-text="'expires ' + fmtEpoch(u.api_key.expires_at)"></div>
+                    </div>
+                  </template>
+                  <template x-if="!u.api_key">
+                    <span class="text-xs text-[#6b7280]">not configured</span>
+                  </template>
+                  <button @click="openKeys(u)"
+                    class="mt-1 px-2 py-0.5 rounded text-xs font-medium transition hover:opacity-80"
+                    style="background:#ede9fe;color:#6d5ae6;">Keys</button>
+                </td>
+                <td class="px-5 py-3">
+                  <button @click="toggleUserGuardian(u)"
+                    class="px-2 py-1 rounded text-xs font-medium transition hover:opacity-80"
+                    :class="u.guardian_enabled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'"
+                    x-text="u.guardian_enabled ? 'On' : 'Off'"></button>
+                </td>
+                <td class="px-5 py-3 text-[#6b7280] font-mono text-xs" x-text="u.last_login ? fmtTime(u.last_login) : 'Never'"></td>
+                <td class="px-5 py-3">
+                  <div class="flex gap-2" x-show="u.id !== currentUser.id">
+                    <button @click="toggleActive(u)"
+                      class="px-2 py-1 rounded text-xs font-medium transition hover:opacity-80"
+                      :class="u.is_active ? 'bg-slate-100 text-slate-600' : 'bg-emerald-100 text-emerald-700'"
+                      x-text="u.is_active ? 'Disable' : 'Enable'">
+                    </button>
+                    <button @click="toggleRole(u)"
+                      class="px-2 py-1 rounded text-xs font-medium transition hover:opacity-80"
+                      style="background:#ede9fe;color:#6d5ae6;"
+                      x-text="u.role==='admin' ? '→ Viewer' : '→ Admin'">
+                    </button>
+                    <button @click="resetPassword(u)"
+                      class="px-2 py-1 rounded text-xs font-medium transition hover:opacity-80"
+                      style="background:#fef3c7;color:#ca8a04;">
+                      Reset pw
+                    </button>
+                    <button @click="deleteUser(u)"
+                      class="px-2 py-1 rounded text-xs font-medium transition hover:opacity-80"
+                      style="background:#fee2e2;color:#dc2626;">
+                      Delete
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Reset password modal -->
+    <!-- API key manager: history (metadata only) + one-time reveal on issue -->
+    <div x-show="keysModal.open" class="fixed inset-0 flex items-center justify-center z-50"
+      style="background:rgba(17,24,39,0.45);backdrop-filter:blur(2px);">
+      <div class="card p-6" style="width:44rem;max-height:80vh;overflow:auto;">
+        <div class="text-sm font-semibold text-[#4b5563] mb-1">
+          API keys for <span class="text-[#111827]" x-text="keysModal.username"></span>
+        </div>
+        <div class="text-xs text-[#6b7280] mb-4">
+          Keys are stored as a one-way hash, so an existing key cannot be displayed — only
+          issued once, at creation. Issuing a new key <b>revokes</b> this user's current key.
+          <b>Revoke</b> stops a key working but keeps its history row; <b>Delete</b> removes the
+          row entirely.
+        </div>
+
+        <!-- The one moment the plaintext exists -->
+        <template x-if="keysModal.newKey">
+          <div class="rounded-lg p-3 mb-4" style="background:#ecfdf5;border:1px solid #a7f3d0;">
+            <div class="text-xs font-semibold text-emerald-800 mb-2">
+              New key — copy it now, it cannot be shown again
+            </div>
+            <div class="flex gap-2 items-center">
+              <input readonly :value="keysModal.newKey" x-ref="newKeyInput"
+                class="flex-1 px-2 py-1.5 rounded font-mono text-xs text-[#111827]"
+                style="background:white;border:1px solid #d1d5db;"/>
+              <button @click="copyKey()"
+                class="px-3 py-1.5 rounded text-xs font-semibold text-white" style="background:#059669;"
+                x-text="keysModal.copied ? 'Copied' : 'Copy'"></button>
+            </div>
+            <div class="text-xs text-emerald-800 mt-2" x-text="keysModal.warning"></div>
+          </div>
+        </template>
+
+        <table class="w-full text-xs">
+          <thead>
+            <tr class="text-[#6b7280] border-b border-[#e5e7eb]">
+              <th class="text-left px-2 py-2 font-semibold">Key</th>
+              <th class="text-left px-2 py-2 font-semibold">Status</th>
+              <th class="text-left px-2 py-2 font-semibold">Created</th>
+              <th class="text-left px-2 py-2 font-semibold">Expires</th>
+              <th class="text-left px-2 py-2 font-semibold">Last used</th>
+              <th class="text-right px-2 py-2 font-semibold">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <template x-if="keysModal.keys.length === 0">
+              <tr><td colspan="6" class="text-center py-6 text-[#6b7280]">No keys issued yet.</td></tr>
+            </template>
+            <template x-for="k in keysModal.keys" :key="k.id">
+              <tr class="border-b border-[#f3f4f6]">
+                <td class="px-2 py-2 font-mono text-[#4b5563]" x-text="k.key_prefix + '…'"></td>
+                <td class="px-2 py-2">
+                  <span class="px-1.5 py-0.5 rounded font-semibold"
+                    :class="k.status==='active' ? 'bg-emerald-100 text-emerald-700'
+                          : (k.status==='expired' ? 'bg-amber-100 text-amber-700'
+                                                  : 'bg-slate-100 text-slate-600')"
+                    x-text="k.status"></span>
+                </td>
+                <td class="px-2 py-2 text-[#6b7280]" x-text="fmtEpoch(k.created_at)"></td>
+                <td class="px-2 py-2 text-[#6b7280]" x-text="fmtEpoch(k.expires_at)"></td>
+                <td class="px-2 py-2 text-[#6b7280]" x-text="k.last_used ? fmtEpoch(k.last_used) : 'never'"></td>
+                <td class="px-2 py-2 text-right whitespace-nowrap">
+                  <button x-show="k.status==='active'" @click="revokeKey(k)"
+                    class="px-2 py-1 rounded text-xs font-semibold"
+                    style="background:#fef3c7;color:#92400e;">Revoke</button>
+                  <button @click="deleteKey(k)"
+                    class="px-2 py-1 rounded text-xs font-semibold ml-1"
+                    style="background:#fee2e2;color:#b91c1c;">Delete</button>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+
+        <div class="flex gap-3 mt-5">
+          <button @click="issueKey()"
+            class="px-4 py-2 rounded-lg text-sm font-semibold text-white" style="background:#5b4bd6;">
+            Generate new key
+          </button>
+          <button @click="purgeKeys()" x-show="keysModal.keys.some(k => k.status !== 'active')"
+            class="px-4 py-2 rounded-lg text-sm font-semibold"
+            style="background:#fee2e2;color:#b91c1c;">Delete all inactive</button>
+          <button @click="keysModal.open=false"
+            class="px-4 py-2 rounded-lg text-sm font-semibold"
+            style="background:#f3f4f6;color:#4b5563;">Close</button>
+        </div>
+      </div>
+    </div>
+
+    <div x-show="resetModal.open" class="fixed inset-0 flex items-center justify-center z-50"
+      style="background:rgba(17,24,39,0.45);backdrop-filter:blur(2px);">
+      <div class="card p-6 w-80">
+        <div class="text-sm font-semibold text-[#4b5563] mb-4">
+          Reset password for <span class="text-[#111827]" x-text="resetModal.username"></span>
+        </div>
+        <input x-model="resetModal.password" type="password" minlength="8" placeholder="New password (min 8)"
+          class="w-full px-3 py-2 rounded-lg text-sm text-[#111827] mb-3 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          style="background:#f9fafb;border:1px solid #e5e7eb;"/>
+        <span x-show="resetModal.error" class="text-red-600 text-xs block mb-3" x-text="resetModal.error"></span>
+        <div class="flex gap-3">
+          <button @click="confirmReset()"
+            class="flex-1 py-2 rounded-lg text-sm font-semibold text-white"
+            style="background:#5b4bd6;">Save</button>
+          <button @click="resetModal.open=false"
+            class="flex-1 py-2 rounded-lg text-sm font-medium text-[#6b7280]"
+            style="background:#f9fafb;border:1px solid #e5e7eb;">Cancel</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── ANALYTICS ─────────────────────────────────────────────────────── -->
+  <div x-show="activeTab==='analytics'">
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+      <div class="card p-5">
+        <div class="text-sm font-semibold text-[#4b5563] mb-4">Detection Types Breakdown</div>
+        <canvas id="chartTypeDonut" height="220"></canvas>
+      </div>
+      <div class="card p-5">
+        <div class="text-sm font-semibold text-[#4b5563] mb-4">Actions Distribution</div>
+        <canvas id="chartActionDonut" height="220"></canvas>
+      </div>
+    </div>
+    <div class="card p-5 mb-6">
+      <div class="text-sm font-semibold text-[#4b5563] mb-4">Daily Event Trend (last 30 days)</div>
+      <canvas id="chartDayLine" height="140"></canvas>
+    </div>
+    <div class="card p-5">
+      <div class="text-sm font-semibold text-[#4b5563] mb-1">Hook Coverage</div>
+      <div class="text-xs text-[#6b7280] mb-4">Which hooks are firing most</div>
+      <canvas id="chartHook" height="100"></canvas>
+    </div>
+  </div>
+
+</main>
+
+  <script src="/static/js/index.js"></script>
+</body>
+</html>

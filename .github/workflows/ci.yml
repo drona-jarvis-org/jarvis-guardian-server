@@ -58,6 +58,61 @@ jobs:
           JG_MODE: ${{ matrix.mode }}
         run: pytest -q
 
+  control-plane:
+    # The tier the agents and the dashboard actually talk to. It is a separate
+    # install on purpose: no torch, no transformers, no spaCy — if one of
+    # those ever appears in its import graph, a test in this job fails.
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: guardian
+          POSTGRES_PASSWORD: guardian
+          POSTGRES_DB: guardian_cp_test
+          POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 10s
+          --health-timeout 5s --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: |
+          python -m pip install -U pip
+          pip install -r control_plane/requirements.txt pytest "ruff==0.17.8"
+
+      - name: Lint
+        run: ruff check control_plane
+
+      - name: Tests
+        env:
+          JG_CP_DATABASE_URL: postgresql://guardian:guardian@localhost:5432/guardian_cp_test
+          # The suite needs a known admin password; without one the server
+          # generates a random one and prints it, which a test cannot read.
+          JG_CP_ADMIN_PASSWORD: ci-test-admin-password
+          JG_CP_SESSION_COOKIE_SECURE: "false"
+        run: pytest control_plane/tests -q
+
+      - name: Tests without a database
+        env:
+          # Point somewhere nothing listens. Leaving this unset does NOT
+          # remove the database: conftest falls back to the same host and
+          # database the service above provides, so this step ran the full
+          # suite against a live Postgres and proved nothing about the
+          # skip path.
+          JG_CP_DATABASE_URL: postgresql://guardian:guardian@127.0.0.1:1/absent
+        # The db fixture must SKIP, never silently pass, when Postgres is
+        # absent — a suite that goes green on no database tests nothing.
+        run: pytest control_plane/tests -q
+
   docs:
     runs-on: ubuntu-latest
     steps:
@@ -95,9 +150,14 @@ jobs:
         run: |
           docker build -t jg-api:ci .
           docker build -t jg-portal:ci ./portal
+          # Built from the REPOSITORY ROOT with -f: the control plane imports
+          # nothing from app/, but its build context is the repo so the paths
+          # in the Dockerfile match the layout everywhere else.
+          docker build -t jg-control-plane:ci -f control_plane/Dockerfile .
           # Size is worth seeing: it is what every deployer pulls, and a jump
-          # usually means a dependency arrived that nobody meant to ship.
+          # usually means a dependency arrived that nobody meant to ship. The
+          # control plane should stay small — it is the tier with no models.
           # One repository per call: `docker images` takes at most one argument.
-          for img in jg-api:ci jg-portal:ci; do
+          for img in jg-api:ci jg-portal:ci jg-control-plane:ci; do
             docker images --format "  {{.Repository}}:{{.Tag}}  {{.Size}}" "$img"
           done

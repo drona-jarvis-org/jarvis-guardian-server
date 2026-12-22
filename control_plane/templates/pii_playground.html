@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>PII Round-Trip Test — Jarvis Guardian</title>
+<script src="/static/vendor/tailwind-3.4.17.min.js"></script>
+<script src="/static/vendor/alpine-3.14.9.min.js" defer></script>
+<style>
+  :root {
+    --bg:#eef1f5; --surface:#ffffff; --surface-2:#f9fafb; --surface-3:#f3f4f6;
+    --border:#e5e7eb; --border-strong:#d1d5db;
+    --text:#111827; --text-dim:#4b5563; --text-faint:#6b7280;
+    --brand:#6d5ae6; --brand-2:#5b4bd6;
+  }
+  [x-cloak] { display:none !important; }
+  * { -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; }
+  body {
+    background:var(--bg); color:var(--text);
+    font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,'Noto Sans',sans-serif;
+    background-image:
+      radial-gradient(900px circle at 15% -10%, rgba(99,102,241,0.10), transparent 55%),
+      radial-gradient(700px circle at 95% 0%,  rgba(129,140,248,0.06), transparent 45%);
+    background-attachment:fixed;
+  }
+  code, .font-mono, [class*="font-mono"] { font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace; }
+  .card {
+    background:linear-gradient(180deg, var(--surface) 0%, #ffffff 100%);
+    border:1px solid var(--border); border-radius:16px;
+    box-shadow:0 1px 2px rgba(17,24,39,0.06), 0 12px 32px -20px rgba(17,24,39,0.10);
+  }
+  /* Stage panes: same shape for input / anonymised / restored so the three are
+     visually comparable at a glance — the whole point of the page. */
+  .pane {
+    background:var(--surface-2); border:1px solid var(--border); border-radius:12px;
+    font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace; font-size:12px; line-height:1.65;
+    white-space:pre-wrap; word-break:break-word; overflow:auto;
+    padding:0.875rem; min-height:11rem; max-height:26rem;
+  }
+  .pane-label { font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
+  textarea.pane { white-space:pre-wrap; resize:vertical; }
+  textarea.pane:focus { outline:none; border-color:var(--brand-2); }
+  .chip {
+    display:inline-flex; align-items:center; gap:.3rem;
+    padding:.15rem .5rem; border-radius:6px; font-size:11px; font-weight:600;
+  }
+  .spin { animation:spin 1s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+</style>
+</head>
+
+<body x-data="playground()" x-cloak class="min-h-screen">
+
+<div class="max-w-[1400px] mx-auto px-6 py-7">
+
+  <!-- Header -->
+  <div class="flex items-center gap-4 mb-6">
+    <a href="/#pii" class="px-3 py-2 rounded-lg text-sm font-semibold hover:opacity-80"
+       style="background:#f3f4f6;color:#4b5563;">&larr; Back to PII</a>
+    <div>
+      <div class="text-lg font-bold text-[#111827]">PII Round-Trip Test</div>
+      <div class="text-xs text-[#6b7280] mt-0.5">
+        Paste or load text, then run it through the real
+        <span class="font-mono">scan</span> &rarr;
+        <span class="font-mono">anonymise</span> &rarr;
+        <span class="font-mono">de-anonymise</span> path and see every stage.
+      </div>
+    </div>
+    <div class="ml-auto text-xs text-[#6b7280] text-right">
+      <div>Signed in as <span class="font-semibold text-[#111827]" x-text="username || '…'"></span></div>
+      <div x-show="enabled === false" class="mt-1 font-semibold text-amber-700">
+        PII is disabled for this organisation
+      </div>
+    </div>
+  </div>
+
+  <!-- Input -->
+  <div class="card p-5 mb-5">
+    <div class="flex items-center gap-3 mb-3 flex-wrap">
+      <div class="pane-label text-[#6b7280]">1 &middot; Your text</div>
+      <div class="ml-auto flex gap-2 flex-wrap">
+        <!-- Read locally with FileReader: the file itself is never uploaded,
+             only the text you then choose to run. -->
+        <input type="file" x-ref="file" class="hidden"
+               accept=".txt,.md,.csv,.json,.log,.yaml,.yml,text/*"
+               @change="loadFile($event)"/>
+        <button @click="$refs.file.click()"
+          class="px-3 py-1.5 rounded-lg text-xs font-semibold"
+          style="background:#f3f4f6;color:#4b5563;">Load a text file…</button>
+        <button @click="text = SAMPLE; result = null; error = ''"
+          class="px-3 py-1.5 rounded-lg text-xs font-semibold"
+          style="background:#f3f4f6;color:#4b5563;">Use sample text</button>
+        <button @click="text = ''; result = null; error = ''"
+          class="px-3 py-1.5 rounded-lg text-xs font-semibold"
+          style="background:#f3f4f6;color:#4b5563;">Clear</button>
+      </div>
+    </div>
+
+    <textarea x-model="text" rows="9" class="pane w-full"
+      placeholder="Paste the text to test — a document, a prompt, a tool result, a CSV column of values…"></textarea>
+
+    <div class="flex items-center gap-3 mt-3 flex-wrap">
+      <button @click="run()" :disabled="busy || !text.trim()"
+        class="px-5 py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-40 disabled:cursor-not-allowed"
+        style="background:#5b4bd6;">
+        <span x-show="!busy">Run scan &rarr; anonymise &rarr; de-anonymise</span>
+        <span x-show="busy" class="flex items-center gap-2">
+          <svg class="spin" width="14" height="14" viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="12" r="9" stroke="white" stroke-opacity=".3" stroke-width="3"/>
+            <path d="M21 12a9 9 0 0 0-9-9" stroke="white" stroke-width="3" stroke-linecap="round"/>
+          </svg>
+          <span x-text="elapsedLabel"></span>
+        </span>
+      </button>
+      <div class="text-xs text-[#6b7280]" x-text="text.length.toLocaleString() + ' characters'"></div>
+      <div class="text-xs text-[#6b7280] ml-auto max-w-xl">
+        This runs the same endpoints a client does, against your own mapping pool —
+        so it appears in the PII activity feed and the detected values are stored
+        there exactly as a real request would store them.
+      </div>
+    </div>
+
+    <div x-show="error" class="mt-3 rounded-lg px-3 py-2.5 text-sm"
+      style="background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;" x-text="error"></div>
+  </div>
+
+  <!-- Results -->
+  <template x-if="result">
+    <div>
+
+      <!-- Verdict strip -->
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-5">
+        <div class="card p-4">
+          <div class="pane-label text-[#6b7280] mb-2">Scan</div>
+          <div class="text-lg font-bold"
+            :class="result.scan.has_pii ? 'text-amber-600' : 'text-emerald-600'"
+            x-text="result.scan.has_pii ? 'PII found' : 'Clean'"></div>
+          <div class="text-xs text-[#6b7280] mt-1"
+            x-text="result.scan.types.length + ' type' + (result.scan.types.length === 1 ? '' : 's')"></div>
+        </div>
+        <div class="card p-4">
+          <div class="pane-label text-[#6b7280] mb-2">Anonymised</div>
+          <div class="text-lg font-bold text-[#111827]" x-text="result.anonymise.mapping.length"></div>
+          <div class="text-xs text-[#6b7280] mt-1">values replaced</div>
+        </div>
+        <div class="card p-4">
+          <div class="pane-label text-[#6b7280] mb-2">Restored</div>
+          <div class="text-lg font-bold text-[#111827]" x-text="totalRestored"></div>
+          <div class="text-xs text-[#6b7280] mt-1">values put back</div>
+        </div>
+        <!-- The assertion the page exists for: reversibility, checked rather
+             than eyeballed across two panes. -->
+        <div class="card p-4"
+          :style="result.deanonymise.matches_original
+                  ? 'border-color:#a7f3d0;background:linear-gradient(180deg,#f0fdf9,#ffffff)'
+                  : 'border-color:#fecaca;background:linear-gradient(180deg,#fef2f2,#ffffff)'">
+          <div class="pane-label text-[#6b7280] mb-2">Round trip</div>
+          <div class="text-lg font-bold"
+            :class="result.deanonymise.matches_original ? 'text-emerald-600' : 'text-red-600'"
+            x-text="result.deanonymise.matches_original ? 'Exact match' : 'Does NOT match'"></div>
+          <div class="text-xs mt-1"
+            :class="result.deanonymise.matches_original ? 'text-emerald-700' : 'text-red-700'"
+            x-text="result.deanonymise.matches_original
+                    ? 'restored text equals the input, byte for byte'
+                    : 'a replacement was not reversible — see the panes below'"></div>
+        </div>
+      </div>
+
+      <!-- Backend warning: a down guard server produces pass-through text that
+           otherwise looks exactly like "nothing sensitive in here". -->
+      <div x-show="!result.backend_ok"
+        class="rounded-lg px-4 py-3 mb-5 text-sm"
+        style="background:#fffbeb;border:1px solid #fde68a;color:#92400e;">
+        <b>jarvis_guard_server did not answer every call.</b>
+        Text it could not process was passed through unchanged, so an empty result
+        below means "not scanned", not "nothing found". Check that the guard
+        server is running and reachable before reading anything into this run.
+      </div>
+
+      <!-- Three panes -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-5">
+        <div class="card p-4">
+          <div class="flex items-center mb-2">
+            <div class="pane-label text-[#6b7280]">1 &middot; Original</div>
+            <div class="ml-auto text-[11px] text-[#9ca3af]" x-text="result.timings_ms.scan_ms + ' ms scan'"></div>
+          </div>
+          <div class="pane" x-text="submitted"></div>
+        </div>
+        <div class="card p-4">
+          <div class="flex items-center mb-2">
+            <div class="pane-label" style="color:#5b4bd6">2 &middot; Anonymised</div>
+            <div class="ml-auto text-[11px] text-[#9ca3af]" x-text="result.timings_ms.anonymise_ms + ' ms'"></div>
+          </div>
+          <div class="pane" style="border-color:#ddd6fe;background:#faf9ff" x-text="result.anonymise.text"></div>
+          <div class="text-[11px] text-[#6b7280] mt-2">This is what would reach the model.</div>
+        </div>
+        <div class="card p-4">
+          <div class="flex items-center mb-2">
+            <div class="pane-label" style="color:#059669">3 &middot; De-anonymised</div>
+            <div class="ml-auto text-[11px] text-[#9ca3af]" x-text="result.timings_ms.deanonymise_ms + ' ms'"></div>
+          </div>
+          <div class="pane"
+            :style="result.deanonymise.matches_original
+                    ? 'border-color:#a7f3d0;background:#f0fdf9'
+                    : 'border-color:#fecaca;background:#fef2f2'"
+            x-text="result.deanonymise.text"></div>
+          <div class="text-[11px] text-[#6b7280] mt-2">This is what would reach your screen.</div>
+        </div>
+      </div>
+
+      <!-- Detected types -->
+      <div class="card p-5 mb-5">
+        <div class="pane-label text-[#6b7280] mb-3">Entity types detected</div>
+        <div x-show="result.scan.types.length === 0" class="text-sm text-[#6b7280]">
+          None. If you expected some, check the guard server's taxonomy covers them —
+          an entity absent from <span class="font-mono">config/entity_taxonomy.csv</span>
+          cannot be detected at all.
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <template x-for="t in result.scan.types" :key="t">
+            <span class="chip" style="background:#eef2ff;color:#4338ca;">
+              <span class="font-mono" x-text="t"></span>
+              <span x-show="result.anonymise.type_counts[t]" class="opacity-60"
+                x-text="'×' + result.anonymise.type_counts[t]"></span>
+            </span>
+          </template>
+        </div>
+      </div>
+
+      <!-- Mapping -->
+      <div class="card overflow-hidden">
+        <div class="px-5 py-4 flex items-center gap-3">
+          <div class="pane-label text-[#6b7280]">Replacements</div>
+          <span class="text-xs text-[#6b7280]" x-text="result.anonymise.mapping.length + ' unique values'"></span>
+          <!-- Shown here and nowhere else in the dashboard. The PII activity
+               table deliberately carries types and counts only; this page shows
+               originals because you supplied them yourself and cannot check
+               reversibility without seeing both sides. -->
+          <span class="ml-auto text-[11px] text-[#9ca3af]">
+            Original values are shown because you entered them — the PII activity table never shows values.
+          </span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs">
+            <thead>
+              <tr class="border-y border-[#e5e7eb] text-[#6b7280] uppercase tracking-wider">
+                <th class="text-left px-5 py-2.5 font-semibold">Type</th>
+                <th class="text-left px-5 py-2.5 font-semibold">Original</th>
+                <th class="text-left px-5 py-2.5 font-semibold">Replaced with</th>
+                <th class="text-left px-5 py-2.5 font-semibold">Restored</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template x-if="result.anonymise.mapping.length === 0">
+                <tr><td colspan="4" class="text-center py-10 text-[#6b7280]">
+                  Nothing was replaced — the scan found no entities in this text.
+                </td></tr>
+              </template>
+              <template x-for="m in result.anonymise.mapping" :key="m.replacement">
+                <tr class="border-b border-[#f3f4f6]">
+                  <td class="px-5 py-2.5">
+                    <span class="chip" style="background:#f3f4f6;color:#4b5563;">
+                      <span class="font-mono" x-text="m.type"></span>
+                    </span>
+                  </td>
+                  <td class="px-5 py-2.5 font-mono text-[#111827]" x-text="m.original"></td>
+                  <td class="px-5 py-2.5 font-mono" style="color:#5b4bd6" x-text="m.replacement"></td>
+                  <td class="px-5 py-2.5">
+                    <span x-show="result.deanonymise.text.includes(m.original)"
+                      class="chip" style="background:#ecfdf5;color:#047857;">yes</span>
+                    <span x-show="!result.deanonymise.text.includes(m.original)"
+                      class="chip" style="background:#fef2f2;color:#b91c1c;">no</span>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+  </template>
+</div>
+
+  <script src="/static/js/pii_playground.js"></script>
+</body>
+</html>

@@ -52,6 +52,7 @@ from app.pipeline.regex_bank import REGEX_BANK, verhoeff_ok
 
 _analyzer = None
 _loaded = False
+_ner_ready = False
 
 _NER_RECOGNIZER = "SpacyRecognizer"
 
@@ -220,35 +221,95 @@ def _register_custom_recognizers(analyzer) -> None:
         analyzer.registry.add_recognizer(recognizer)
 
 
+def _blank_nlp_engine():
+    """A Presidio NLP engine backed by spaCy's BLANK English pipeline.
+
+    Pattern recognizers need a tokenizer, not a statistical model. spacy.blank
+    ships inside the spaCy wheel — no weights, no download, no network — so
+    this is what makes `regex` mode genuinely model-free and air-gapped, as
+    documented, and what keeps pattern detection alive when the NER model is
+    missing instead of silently finding nothing.
+    """
+    import spacy
+    from presidio_analyzer.nlp_engine import SpacyNlpEngine
+
+    class _BlankSpacyNlpEngine(SpacyNlpEngine):
+        def load(self) -> None:
+            self.nlp = {"en": spacy.blank("en")}
+
+    engine = _BlankSpacyNlpEngine(models=[{"lang_code": "en", "model_name": "blank:en"}])
+    engine.load()
+    return engine
+
+
 def load() -> None:
-    """Load the spaCy-backed analyzer engine. Called once at startup, iff the
-    regex layer or the NER layer is enabled. Safe to call more than once."""
-    global _analyzer, _loaded
+    """Build the analyzer engine. Called once at startup, iff the regex layer
+    or the NER layer is enabled. Safe to call more than once.
+
+    The NER model is loaded ONLY when the NER layer is on. When it is off, or
+    when loading it fails, the engine is still built on the blank pipeline so
+    every pattern recognizer keeps working. A data-loss-prevention scanner
+    that answers "nothing sensitive here" because a model file is absent has
+    given the most dangerous answer it has; `ner_ready()` reports the
+    difference and /health surfaces it.
+    """
+    global _analyzer, _loaded, _ner_ready
     if _loaded:
         return
+    # Reset rather than inherit: this is a module global, and a reload that
+    # takes the blank path after a successful one would otherwise keep
+    # reporting a model that is no longer loaded.
+    _ner_ready = False
     import spacy
     spacy.require_cpu()
     from presidio_analyzer import AnalyzerEngine
     from presidio_analyzer.nlp_engine import NlpEngineProvider
 
-    pipeline_log.info("loading Presidio analyzer (spacy model %s)", settings.presidio.spacy_model)
+    engine = None
+    if settings.ner_layer_enabled:
+        pipeline_log.info("loading Presidio analyzer (spacy model %s)",
+                          settings.presidio.spacy_model)
+        try:
+            provider = NlpEngineProvider(nlp_configuration={
+                "nlp_engine_name": "spacy",
+                "models": [{"lang_code": "en",
+                            "model_name": settings.presidio.spacy_model}],
+            })
+            engine = provider.create_engine()
+            _ner_ready = True
+        except Exception as exc:
+            pipeline_log.error(
+                "NER model %s failed to load (%s). Falling back to the blank "
+                "pipeline: deterministic patterns and checksum validators "
+                "still run, names and addresses in free text DO NOT. Install "
+                "the model or set JG_NER_LAYER=false to make this explicit.",
+                settings.presidio.spacy_model, exc)
+    else:
+        pipeline_log.info("NER layer off — Presidio on the blank pipeline "
+                          "(patterns and validators only, no model)")
+
     try:
-        provider = NlpEngineProvider(nlp_configuration={
-            "nlp_engine_name": "spacy",
-            "models": [{"lang_code": "en", "model_name": settings.presidio.spacy_model}],
-        })
-        _analyzer = AnalyzerEngine(nlp_engine=provider.create_engine(), supported_languages=["en"])
+        if engine is None:
+            engine = _blank_nlp_engine()
+        _analyzer = AnalyzerEngine(nlp_engine=engine, supported_languages=["en"])
         _register_custom_recognizers(_analyzer)
         pipeline_log.info("Presidio: %d taxonomy-driven pattern recognizer(s) registered",
                           sum(1 for e in TAXONOMY if e.pattern is not None) + 1)
     except Exception as exc:
         pipeline_log.error("failed to load Presidio analyzer: %s", exc)
         _analyzer = None
+        _ner_ready = False
     _loaded = True
 
 
 def is_ready() -> bool:
     return _loaded and _analyzer is not None
+
+
+def ner_ready() -> bool:
+    """True only when the statistical NER model is actually loaded. is_ready()
+    can be True on the blank pipeline, where patterns run and NER does not."""
+    return _ner_ready
 
 
 def predict(text: str) -> tuple[list[EntityHit], list[EntityHit]]:

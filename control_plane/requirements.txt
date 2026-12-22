@@ -1,0 +1,22 @@
+# Control plane — the tier the agents talk to.
+#
+# Deliberately small: this service runs no models and makes no LLM calls of
+# its own. Every detection, masking and anonymisation decision is delegated
+# over HTTP to the detection engine in ../app, which owns those dependencies
+# (torch, transformers, spaCy, Presidio, LangChain). Keeping them out of here
+# is why this image is ~200 MB against the engine's ~2 GB, and why the
+# dashboard stays up while a model is loading.
+fastapi==0.115.0
+uvicorn[standard]==0.30.6
+pydantic-settings==2.5.2
+python-multipart==0.0.9
+httpx>=0.27.0
+
+# PostgreSQL. asyncpg, not psycopg2: every request path here is async, and the
+# engine's synchronous SQLAlchemy driver would block the event loop.
+asyncpg==0.30.0
+
+# Shared cache for anonymisation pools, gateway mask literals and the login
+# throttle. Optional at runtime (see services/cache.py) but required for any
+# deployment running more than one worker.
+redis==5.2.1
