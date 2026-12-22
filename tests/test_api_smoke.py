@@ -39,7 +39,29 @@ def _fake_detect(text: str):
 def test_health():
     r = client.get("/health")
     assert r.status_code == 200
-    assert r.json()["status"] == "ok"
+    body = r.json()
+    # "degraded" is a legitimate state, not a failure: it means a layer the
+    # configuration asked for is not running (typically the NER model is not
+    # installed). The contract is that it SAYS SO, and says which layer.
+    assert body["status"] in ("ok", "degraded")
+    assert isinstance(body["degraded"], list)
+    assert (body["status"] == "degraded") == bool(body["degraded"])
+    assert body["entities"] > 0
+
+
+def test_health_says_so_when_the_ner_model_is_missing(monkeypatch):
+    """A data-loss-prevention scanner that reports "ok" while one of its
+    detection layers is silently absent gives the most dangerous answer it
+    has. Whatever else changes, this must keep failing loudly."""
+    from app.core.config import settings
+    from app.models import presidio_adapter
+
+    monkeypatch.setattr(presidio_adapter, "ner_ready", lambda: False)
+    monkeypatch.setattr(settings, "ner_layer_enabled", True)
+    body = client.get("/health").json()
+    assert body["status"] == "degraded"
+    assert body["ner_model_ready"] is False
+    assert any("ner model" in d for d in body["degraded"]), body["degraded"]
 
 
 def test_sensitivity_scan(monkeypatch):

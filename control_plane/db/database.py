@@ -119,6 +119,21 @@ class _Conn:
             return _Cursor(await self._c.fetch(q, *args), None)
         return _Cursor([], await self._c.execute(q, *args))
 
+    async def executemany(self, sql: str, seq_of_params) -> _Cursor:
+        """Run one statement over many parameter tuples.
+
+        asyncpg's executemany prepares once and pipelines the rest, so this is
+        not a loop over execute(). It returns no rows and no status — the
+        cursor is empty by construction, which is why nothing here calls
+        fetchall() or reads rowcount after an executemany.
+        """
+        rows = [tuple(p or ()) for p in seq_of_params]
+        if not rows:
+            # asyncpg rejects an empty argument list; nothing to do anyway.
+            return _Cursor([], None)
+        await self._c.executemany(_to_pg(sql), rows)
+        return _Cursor([], None)
+
     async def commit(self) -> None:
         """No-op: the surrounding `connect()` block is the transaction."""
         return None
