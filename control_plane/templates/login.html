@@ -32,7 +32,7 @@
           d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
       </svg>
     </div>
-    <h1 class="text-2xl font-bold text-[#111827] tracking-tight">Jarvis Server</h1>
+    <h1 class="text-2xl font-bold text-[#111827] tracking-tight">Jarvis Guardian</h1>
     <p class="text-[#6b7280] text-sm mt-1.5">Security Dashboard</p>
   </div>
 
@@ -117,70 +117,6 @@
   <p class="text-center text-[#9ca3af] text-xs mt-6">Jarvis Guardian Security Platform</p>
 </div>
 
-<script>
-function _nextDest() {
-  try {
-    const n = new URLSearchParams(window.location.search).get('next');
-    if (n && n.startsWith('/')) return n;
-  } catch (e) {}
-  return '/';
-}
-function loginApp() {
-  return {
-    username: '',
-    password: '',
-    error: '',
-    loading: false,
-    mustChange: false,
-    cpCurrent: '',
-    cpNew: '',
-    cpConfirm: '',
-
-    async doLogin() {
-      this.error = '';
-      this.loading = true;
-      try {
-        const r = await fetch('/api/v1/auth/login', {
-          method: 'POST',
-          headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({username: this.username, password: this.password}),
-        });
-        const d = await r.json();
-        if (!d.ok) { this.error = d.error || 'Login failed'; return; }
-        if (d.must_change_password) {
-          this.mustChange = true;
-          this.cpCurrent = this.password;
-          return;
-        }
-        window.location.href = _nextDest();
-      } catch(e) {
-        this.error = 'Server unreachable';
-      } finally {
-        this.loading = false;
-      }
-    },
-
-    async doChangePassword() {
-      this.error = '';
-      if (this.cpNew !== this.cpConfirm) { this.error = 'Passwords do not match'; return; }
-      this.loading = true;
-      try {
-        const r = await fetch('/api/v1/auth/change-password', {
-          method: 'POST',
-          headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({current_password: this.cpCurrent, new_password: this.cpNew}),
-        });
-        const d = await r.json();
-        if (!d.ok) { this.error = d.error || 'Failed'; return; }
-        window.location.href = _nextDest();
-      } catch(e) {
-        this.error = 'Server unreachable';
-      } finally {
-        this.loading = false;
-      }
-    },
-  };
-}
-</script>
+  <script src="/static/js/login.js"></script>
 </body>
 </html>
