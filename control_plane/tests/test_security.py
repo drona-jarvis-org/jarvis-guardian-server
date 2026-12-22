@@ -9,6 +9,7 @@ they keep holding if the code underneath is rearranged.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 
 import httpx
@@ -170,17 +171,29 @@ def test_token_endpoint_shares_the_login_throttle(db):
 
 
 def test_session_cookie_is_httponly_and_scoped(db):
-    import os
+    """Creates its own user rather than signing in as admin.
 
+    The admin is seeded once, by whichever run first reached an empty
+    database, with whatever JG_CP_ADMIN_PASSWORD was set then --
+    `seed_default_admin` returns early ever after. A later run with a
+    different password gets a 401 and no cookie, and the test fails for a
+    reason that has nothing to do with cookies.
+    """
     from control_plane.main import app
+    from control_plane.services import auth_service
+
+    username, password = "cookie-test-user", "cookie-test-Passw0rd!"
 
     async def run():
+        with contextlib.suppress(Exception):      # already there from a prior run
+            await auth_service.create_user(username, password, "viewer")
         async with _client(app) as c:
-            return await c.post("/api/v1/auth/login", json={
-                "username": "admin",
-                "password": os.environ["JG_CP_ADMIN_PASSWORD"]})
+            return await c.post("/api/v1/auth/login",
+                                json={"username": username, "password": password})
 
-    cookie = asyncio.run(run()).headers.get("set-cookie", "").lower()
+    response = asyncio.run(run())
+    assert response.status_code == 200, response.text
+    cookie = response.headers.get("set-cookie", "").lower()
     assert "httponly" in cookie          # not readable from JavaScript
     assert "samesite=lax" in cookie      # not sent on cross-site POSTs
     assert "path=/" in cookie
