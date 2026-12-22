@@ -46,6 +46,9 @@ def test_patterns_and_validators_detect_without_any_model(monkeypatch, text, exp
     monkeypatch.setattr(settings, "ner_layer_enabled", False)
     monkeypatch.setattr(presidio_adapter, "_loaded", False)
     monkeypatch.setattr(presidio_adapter, "_analyzer", None)
+    # Also reset _ner_ready. Where the model IS installed -- CI -- an earlier
+    # test leaves it True, and monkeypatch restores it afterwards either way.
+    monkeypatch.setattr(presidio_adapter, "_ner_ready", False)
     presidio_adapter.load()
 
     assert presidio_adapter.is_ready(), "analyzer must build on the blank pipeline"

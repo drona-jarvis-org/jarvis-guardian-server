@@ -256,6 +256,10 @@ def load() -> None:
     global _analyzer, _loaded, _ner_ready
     if _loaded:
         return
+    # Reset rather than inherit: this is a module global, and a reload that
+    # takes the blank path after a successful one would otherwise keep
+    # reporting a model that is no longer loaded.
+    _ner_ready = False
     import spacy
     spacy.require_cpu()
     from presidio_analyzer import AnalyzerEngine

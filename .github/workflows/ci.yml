@@ -102,6 +102,13 @@ jobs:
         run: pytest control_plane/tests -q
 
       - name: Tests without a database
+        env:
+          # Point somewhere nothing listens. Leaving this unset does NOT
+          # remove the database: conftest falls back to the same host and
+          # database the service above provides, so this step ran the full
+          # suite against a live Postgres and proved nothing about the
+          # skip path.
+          JG_CP_DATABASE_URL: postgresql://guardian:guardian@127.0.0.1:1/absent
         # The db fixture must SKIP, never silently pass, when Postgres is
         # absent — a suite that goes green on no database tests nothing.
         run: pytest control_plane/tests -q
