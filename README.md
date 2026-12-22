@@ -221,8 +221,11 @@ each hook sees, is in the
 
 ## The two intelligence modes
 
-Both modes start from the same deterministic floor — 133 patterns with
-checksum validators — and differ in what corroborates it.
+Both modes start from the same deterministic floor — 117 of the 133 entity
+definitions carry a pattern, and 8 of those are verified by a checksum rather
+than a shape alone (Verhoeff for Aadhaar, Luhn for cards, mod-97 for IBAN).
+The rest — names, addresses, free-text identifiers — are what the model
+layers are for. The modes differ in what corroborates that floor.
 
 ### Mode 1 — local *(default)*
 

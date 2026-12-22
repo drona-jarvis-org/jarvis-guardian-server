@@ -9,9 +9,13 @@ first:
 | **Mode 2 — `llm`** | an SLM or LLM via Bedrock, LiteLLM, vLLM or Ollama | scanned text → your model |
 | *variant — `regex`* | nothing: patterns and checksums alone | never |
 
-Both modes stand on the same deterministic floor: 133 patterns with checksum
-validators. What differs is what votes alongside them. `regex` is mode 1 with
-the models removed — fully auditable, ~1 s cold start, no download at all.
+Both modes stand on the same deterministic floor: of the 133 entity
+definitions, 117 carry a pattern and 8 of those are checksum-verified rather
+than matched on shape alone. The rest — names, addresses, free-text
+identifiers — are what the model layers exist for, which is why `regex` mode
+finds fewer of them and says so. What differs between the modes is what votes
+alongside that floor. `regex` is mode 1 with the models removed — fully
+auditable, ~1 s cold start, no download at all.
 
 A mode is a named preset over four detection layers. It exists so an operator
 picks one word rather than reasoning about which combination of layers is
