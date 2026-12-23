@@ -124,6 +124,15 @@ def build() -> str:
     for cat in sorted(by_cat, key=lambda c: -cat_counts[c]):
         add(f"## {CAT_NAME.get(cat, cat)}")
         add("")
+        if cat == "secret":
+            add("These are also what the **credential gate** (`/api/v1/guardian/*`) "
+                "blocks on. It has no detection rules of its own: it runs the same "
+                "pipeline as everything else and selects findings whose `category` is "
+                "listed in `guardian.categories` (default `secret`). So adding an "
+                "entity here, or changing one, changes what the gate blocks — and "
+                "`guardian: {categories: [secret, pci]}` widens it to payment card "
+                "data without touching any code.")
+            add("")
         add("| Entity | Slug | Jurisdiction | Regulations | Risk | Detection |")
         add("|---|---|---|---|---|---|")
         for r in by_cat[cat]:
@@ -150,6 +159,26 @@ def build() -> str:
     add("Set `label_required` for any shape that is not evidence on its own — a bare "
         "run of digits, a 3-4 digit code — or it will match every invoice number in "
         "the document.")
+    add("")
+    add("### `surrogate_bank` — what this entity is anonymised to")
+    add("")
+    add("One realistic replacement value per line; `#` comments a line out. This is "
+        "what [bank anonymisation](ANONYMISATION.md) draws from, and leaving it empty "
+        "is fine — a value is generated on demand from the entity's own definition.")
+    add("")
+    add("Fill every empty bank at once:")
+    add("")
+    add("```bash")
+    add("docker compose exec api python -m app.cli banks")
+    add("```")
+    add("")
+    add("It never overwrites a bank that already has values (use `--force` if you mean "
+        "to), because a bank is something you tune to your own data.")
+    add("")
+    add("Edit it for anything where the generated values are not right for you — an "
+        "employee ID whose real prefix is `EMP-` rather than a generic shape, or a "
+        "jurisdiction whose addresses should look local. The edit is audited like any "
+        "other change to a definition.")
     return "\n".join(L) + "\n"
 
 
