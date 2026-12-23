@@ -1,0 +1,76 @@
+# kev-4b as the precision-control adjudicator, on a GPU host.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.kev.yml up -d
+#
+# kev is a decision model, not a chat model: it answers typed questions with
+# calibrated probabilities and never writes prose. It does not load through
+# `transformers`, so it cannot be an in-process adapter the way GLiNER is --
+# it runs as its own server and the engine talks to it over HTTP.
+#
+# This file is OPT-IN on purpose. Bringing it up downloads Qwen3.5-4B-Base
+# plus the adapter (several GB) on first start, and without it mode 1 still
+# runs its precision check on a CPU-sized local model. Nothing here is needed
+# for the stack to work.
+#
+# Like the detection engine, kev is NOT published. It is reachable only inside
+# the compose network, which is what keeps mode 1's promise that the text
+# being scanned never leaves the host.
+#
+# Needs: an NVIDIA GPU, the NVIDIA Container Toolkit, and enough VRAM for a
+# 4B model in bf16 (~9 GB). Pair it with docker-compose.gpu.yml if you also
+# want the NER ensemble on the GPU -- they are independent.
+
+services:
+  kev:
+    image: ${KEV_IMAGE:-ghcr.io/astral-sh/uv:python3.12-bookworm-slim}
+    command:
+      - /bin/bash
+      - -lc
+      - |
+        set -euo pipefail
+        if [ ! -d /opt/kev/.git ]; then
+          git clone --depth 1 https://github.com/jaredpalmer/kev /opt/kev
+        fi
+        cd /opt/kev
+        uv sync --extra serve
+        exec uv run python -m kev.serve --run "${KEV_MODEL_REPO:-jaredpalmer/kev-4b}" \
+             --host 0.0.0.0 --port 8009
+    environment:
+      KEV_DTYPE: ${KEV_DTYPE:-bf16}
+      HF_HOME: /models/huggingface
+      NVIDIA_VISIBLE_DEVICES: ${NVIDIA_VISIBLE_DEVICES:-all}
+    volumes:
+      - kevsrc:/opt/kev
+      - models:/models
+    expose: ["8009"]
+    restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      # The server answers decisions, not a liveness route, so the check is a
+      # real request. Generous start_period: the first boot clones the repo,
+      # resolves the environment and pulls the base model.
+      test: ["CMD", "python", "-c",
+             "import urllib.request,json;urllib.request.urlopen(urllib.request.Request('http://localhost:8009/v1/systemone',data=json.dumps({'state':'ok','questions':{'q':{'type':'noul','instructions':'Is this text in English?'}}}).encode(),headers={'content-type':'application/json'}),timeout=20)"]
+      interval: 30s
+      timeout: 25s
+      retries: 5
+      start_period: 900s
+
+  api:
+    environment:
+      # Named `kev` so precision/__init__.py recognises it as a compose-local
+      # host and `backend: auto` is willing to select it.
+      JG_PRECISION_KEV_URL: http://kev:8009
+      JG_PRECISION_KEV_MODEL: ${JG_PRECISION_KEV_MODEL:-kev-latest}
+    depends_on:
+      kev:
+        condition: service_started
+
+volumes:
+  kevsrc:

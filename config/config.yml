@@ -107,6 +107,43 @@ ner_ensemble:
       hf_repo: ${JG_DEBERTA_REPO:-Isotonic/deberta-v3-base_finetuned_ai4privacy_v2}
       aggregation_strategy: simple
 
+# ── Precision control: WHO adjudicates a candidate the LLM layer didn't see ──
+# Precision control re-examines regex-only / ner-only / regex+ner candidates
+# and moves each one bucket up or down. Until 2.3.0 only a chat LLM could do
+# that, so `local` mode skipped the stage entirely and nothing could ever
+# reach "low". These backends fix that.
+#
+#   auto   mode + device decide (see app/pipeline/precision/__init__.py)
+#   laya   convaiinnovations/laya, in-process, CPU, no network
+#   nli    MoritzLaurer/deberta-v3-base-zeroshot-v2.0, in-process, no network
+#   kev    kev-4b over HTTP -- needs a kev server (docker-compose.kev.yml)
+#   llm    the chat provider below (LiteLLM / Ollama / Bedrock)
+#   none   skip adjudication
+#
+# `auto` never picks a backend that sends text off the host in a mode whose
+# contract says it stays put: in `local` mode it chooses kev ONLY when
+# JG_PRECISION_KEV_URL names this machine or the compose network.
+precision:
+  backend: "${JG_PRECISION_BACKEND:-auto}"
+  # Two-sided band, not a cutoff: >= confirms, <= 1-threshold rejects, and
+  # anything between leaves the bucket alone.
+  threshold: ${JG_PRECISION_THRESHOLD:-0.65}
+  # May a "no" verdict DROP a finding? A downgrade lands in `low` and finalize
+  # drops `low`, so this is the power to delete a detection. Measured with
+  # scripts/probe_precision.py, both local zero-shot backends reject real PII
+  # (nli 6/10, and it rejected a real payment card; laya 1/4). They therefore
+  # CONFIRM only: an upgrade raises confidence, a rejection is recorded and
+  # ignored. The chat LLM is exempt -- downgrading is what `llm` mode has
+  # always done. Fine-tune a backend on your own labels, measure it, then
+  # turn this on.
+  allow_downgrade: ${JG_PRECISION_ALLOW_DOWNGRADE:-false}
+  window_chars: ${JG_PRECISION_WINDOW_CHARS:-320}
+  laya_repo: "${JG_PRECISION_LAYA_REPO:-convaiinnovations/laya}"
+  nli_repo: "${JG_PRECISION_NLI_REPO:-MoritzLaurer/deberta-v3-base-zeroshot-v2.0}"
+  kev_url: "${JG_PRECISION_KEV_URL:-}"
+  kev_model: "${JG_PRECISION_KEV_MODEL:-kev-latest}"
+  kev_timeout_s: ${JG_PRECISION_KEV_TIMEOUT:-30}
+
 # ── Regex/NER layer: Presidio (also the spaCy NER engine backing ner_layer) ──
 presidio:
   spacy_model: "${JG_SPACY_MODEL:-en_core_web_lg}"

@@ -86,6 +86,15 @@ services:
       JG_DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-guardian}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-guardian}
       JG_REDIS_URL: redis://redis:6379/0
       JG_MODE: ${JG_MODE:-local}
+      # auto uses a GPU when torch reports one. The default image ships
+      # CPU-only torch, so this stays cpu until you rebuild -- see
+      # docker-compose.gpu.yml and docs/MODELS.md.
+      JG_DEVICE: ${JG_DEVICE:-auto}
+      # Mode 1's precision check. auto picks a local decision model; it will
+      # not pick anything that sends text off this host. docker-compose.kev.yml
+      # adds kev-4b on a GPU and sets JG_PRECISION_KEV_URL for you.
+      JG_PRECISION_BACKEND: ${JG_PRECISION_BACKEND:-auto}
+      JG_PRECISION_KEV_URL: ${JG_PRECISION_KEV_URL:-}
       # Closed. Nothing calls this engine from a browser any more -- the
       # entity editor is a page on the control plane, which calls the engine
       # server-side. Set JG_CORS_ORIGINS only if you publish the engine

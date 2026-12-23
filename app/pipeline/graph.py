@@ -1,7 +1,7 @@
 """
 Detection pipeline — three independent layers, run in parallel, merged by
-agreement, adjudicated by an LLM given shape-cluster evidence, orchestrated as
-a LangGraph StateGraph:
+agreement, adjudicated against shape-cluster evidence, orchestrated as a
+LangGraph StateGraph:
 
     chunk -> detect_chunks -> precision_control -> finalize -> END
 
@@ -23,14 +23,25 @@ confidence bucket: all three layers agreeing is high, an independent LLM read
 plus one pattern layer is high, anything else is medium. There is no "low"
 here by design; low is reached only by the next stage.
 
-Precision control runs the LLM once more, but only for candidates the LLM
+Precision control adjudicates once more, but only for candidates the LLM
 layer did NOT already independently confirm (regex-only, ner-only, or
 regex+ner) — asking the same model that already looked at the chunk to look
 again would just re-confirm its own first answer. Each such candidate is sent
 with EVIDENCE: its current bucket, and how its value's shape compares to every
 other value of the same type found in the document (app/pipeline/clustering.py
-— dominant shape vs. outlier). A "yes" upgrades the bucket by one step, "no"
-downgrades it by one step (app/pipeline/precision_engine.upgrade/downgrade).
+— dominant shape vs. outlier). A "yes" upgrades the bucket by one step
+(app/pipeline/precision_engine.upgrade), and an undecided or failed
+adjudication leaves it alone.
+
+A "no" downgrades it by one step ONLY if the backend is trusted to. A
+downgrade lands in `low` and finalize drops `low`, so that is the power to
+delete a detection — and the local zero-shot backends were measured rejecting
+real PII (scripts/probe_precision.py). They are confirm-only by default:
+their rejections are counted and ignored. See precision.downgrades_enabled().
+
+WHO adjudicates is app/pipeline/precision/'s business: a local decision model
+(laya), a local NLI model, kev-4b over HTTP, or the chat provider. That is
+what lets this stage run in `local` mode, where there is no provider at all.
 
 finalize drops anything left at "low" — which, by construction, can only be a
 candidate precision control actively downgraded, not one no stage ever
@@ -52,6 +63,7 @@ from app.pipeline import (
     entity_match,
     llm_layer,
     ner_layer,
+    precision,
     regex_layer,
     voting,
 )
@@ -198,8 +210,10 @@ def _detect_chunks_node(state: GuardState) -> dict:
     if not settings.precision_control_enabled:
         trace.stage_skipped("precision_control", "detection.precision_control=false")
     else:
-        trace.line("  %-18s %d of %d candidate(s) lack an independent LLM read",
-                   "precision_control", len(needing_check), len(merged))
+        trace.line("  %-18s %d of %d candidate(s) lack an independent LLM read "
+                   "— adjudicating with backend=%s",
+                   "precision_control", len(needing_check), len(merged),
+                   precision.resolve())
 
     by_chunk: dict[str, list[dict]] = {}
     for e in needing_check:
@@ -211,7 +225,7 @@ def _detect_chunks_node(state: GuardState) -> dict:
     verdicts: dict[str, dict] = {}
     for chunk_text_key, candidates in by_chunk.items():
         with trace.stage("precision_control", candidates) as st:
-            result = llm_layer.precision_control(chunk_text_key, candidates)
+            result = precision.adjudicate(chunk_text_key, candidates)
             verdicts.update(result)
             st.out([{"value": v, "type": "-", "bucket": ("high" if r["confirmed"] else "low")}
                    for v, r in result.items()])
@@ -220,6 +234,8 @@ def _detect_chunks_node(state: GuardState) -> dict:
     # control, regardless of the confirmed/rejected verdict — and even when
     # adjudication failed/omitted a value outright, since the origin chunk is
     # already known and a plain substring window beats leaving it null.
+    may_drop = precision.downgrades_enabled()
+    refused = 0
     for e in needing_check:
         verdict = verdicts.get(e["value"])
         if verdict is not None:
@@ -228,10 +244,25 @@ def _detect_chunks_node(state: GuardState) -> dict:
             if verdict["confirmed"] is True:
                 e["bucket"] = upgrade(e["bucket"])
             elif verdict["confirmed"] is False:
-                e["bucket"] = downgrade(e["bucket"])
+                # A downgrade lands in `low`, and finalize DROPS `low`. The
+                # local decision backends are not trusted to delete a finding
+                # (see app/core/config.PrecisionConfig.allow_downgrade): both
+                # shipped ones were measured rejecting real PII. Their "no" is
+                # recorded and ignored, so the stage can only ever raise
+                # confidence -- it never loses data it already found.
+                if may_drop:
+                    e["bucket"] = downgrade(e["bucket"])
+                else:
+                    refused += 1
         if not e.get("context"):
             chunk_src = origin_chunk.get((e["type"], e["value"]), chunks[0] if chunks else "")
             e["context"] = context_window.window(chunk_src, e["value"])
+
+    if refused:
+        trace.line("      (%d rejection(s) NOT applied: backend '%s' may raise "
+                   "confidence but not drop a finding — set "
+                   "precision.allow_downgrade=true to let it)",
+                   refused, precision.resolve())
 
     return {"entities": merged}
 
@@ -242,8 +273,8 @@ def _finalize_node(state: GuardState) -> dict:
     dropped = len(all_ents) - len(kept)
     trace.line("  %-18s kept=%d dropped_low=%d", "finalize", len(kept), dropped)
     if dropped:
-        trace.line("      (dropped for bucket=low: %d — all downgraded by precision "
-                   "control's LLM verdict, not by an arbitrary threshold)", dropped)
+        trace.line("      (dropped for bucket=low: %d — all actively downgraded by "
+                   "precision control, not by an arbitrary threshold)", dropped)
     return {"entities": kept}
 
 

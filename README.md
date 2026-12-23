@@ -229,23 +229,35 @@ than a shape alone (Verhoeff for Aadhaar, Luhn for cards, mod-97 for IBAN).
 The rest — names, addresses, free-text identifiers — are what the model
 layers are for. The modes differ in what corroborates that floor.
 
-### Mode 1 — local *(default)*
+### Mode 1 — hybrid, a.k.a. `local` *(default)*
 
-`regex + validators + NER + NLP models + a decision model`
+`regex → validators → NER ensemble → precision check`
 
-Pattern layer and local models vote on every candidate. **Nothing leaves the
-machine and no credentials are needed.** A tool that inspects other people's
-documents should not ship pointed at someone else's API.
+Pattern layer and local models vote on every candidate, and a **decision
+model** then re-examines each candidate no independent model read confirmed.
+That adjudicator is local: [`laya`](https://huggingface.co/convaiinnovations/laya)
+or a zero-shot NLI model on CPU, or [`kev-4b`](https://openrouter.ai/jaredpalmer/kev-4b)
+on a GPU host running its own kev server. **Nothing leaves the machine and no
+credentials are needed.** A tool that inspects other people's documents should
+not ship pointed at someone else's API.
 
-### Mode 2 — model-assisted
+The local adjudicator can raise a candidate's confidence but **not delete it**
+— measured zero-shot, these models reject real PII often enough that letting
+one drop a finding would manufacture false negatives. See
+[docs/MODELS.md](docs/MODELS.md#measured-why-a-local-backend-cannot-drop-a-finding)
+for the numbers and how to opt in once you have fine-tuned one.
 
-`regex + validators + an SLM or LLM`
+### Mode 2 — llm-only, a.k.a. `llm`
 
-Adds an independent model read of each chunk plus precision adjudication, via
-**Bedrock** (model id or inference-profile ARN) or **LiteLLM / vLLM / Ollama**
-(any OpenAI-compatible endpoint). Higher recall on things no pattern
-describes. The scanned text goes wherever you point it — point it at a model
-you host and it stays inside your perimeter.
+`regex → validators → LLM read + LLM precision check`
+
+The LLM supplies both the semantic read of each chunk and the adjudication,
+via **Bedrock** (model id or inference-profile ARN) or **LiteLLM / vLLM /
+Ollama** (any OpenAI-compatible endpoint). **No NER models are downloaded at
+all** — that is the trade: nothing to pull, a provider to pay. Higher recall
+on things no pattern describes. The scanned text goes wherever you point it —
+point it at a model you host and it stays inside your perimeter.
+(`JG_NER_LAYER=true` runs the ensemble alongside it.)
 
 ```bash
 JG_MODE=local   # mode 1, the default
@@ -257,11 +269,13 @@ JG_MODE=regex   # mode 1 stripped to patterns only: no model, no download,
 |  | `regex` | `local` *(default)* | `llm` |
 |---|:--:|:--:|:--:|
 | Patterns + checksums | ● | ● | ● |
-| Local NER + decision model | | ● | ● |
+| Local NER ensemble | | ● | |
+| Precision check | | ● local model | ● the LLM |
 | Independent model read | | | ● |
 | **Leaves the host** | never | never | scanned text → your LLM |
 | Credentials | none | none | provider key or IAM role |
-| Cold start | ~1 s | ~30 s | ~30 s |
+| Models downloaded | none | spaCy + adjudicator | none |
+| Cold start | ~1 s | ~30 s | ~2 s |
 
 In every mode the patterns, validators and written definitions are **yours to
 change** at runtime, with a tester that shows what a change matches before you
@@ -337,7 +351,9 @@ text → chunk ─┬─ regex layer   patterns + checksum validators
                    ↓
                  vote      layer agreement → high / medium
                    ↓
-          precision control  model adjudicates the unconfirmed  (mode 2 only)
+          precision control  a decision model (mode 1) or the LLM (mode 2)
+                             adjudicates every candidate the llm layer
+                             did not confirm
                    ↓
                drop low
 ```
@@ -345,6 +361,10 @@ text → chunk ─┬─ regex layer   patterns + checksum validators
 Findings are corroborated, not asserted. A 16-digit run is a guess; a
 16-digit run that passes Luhn and that two layers agree is a card number is a
 finding.
+
+In mode 1 that last adjudication can raise a candidate's confidence but never
+drop it, so the precision check cannot turn a real finding into a miss —
+[the measurements behind that rule](docs/MODELS.md#measured-why-a-local-backend-cannot-drop-a-finding).
 
 A separate credential gate (`/api/v1/guardian/*`) classifies API keys, tokens
 and passwords; it does not share this pipeline.

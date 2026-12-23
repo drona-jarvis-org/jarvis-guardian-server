@@ -2,7 +2,7 @@
 categories can be added without retraining anything."""
 from __future__ import annotations
 
-from app.core import prompts
+from app.core import device, prompts
 from app.core.config import EnsembleModelConfig
 from app.core.logging import pipeline_log
 from app.models.base import EntityHit
@@ -18,8 +18,18 @@ class GlinerAdapter:
 
     def load(self) -> None:
         from gliner import GLiNER
-        pipeline_log.info("loading GLiNER adapter %s (%s)", self.name, self._cfg.hf_repo)
+        dev = device.resolve()
+        pipeline_log.info("loading GLiNER adapter %s (%s) on %s",
+                          self.name, self._cfg.hf_repo, dev)
         self._model = GLiNER.from_pretrained(self._cfg.hf_repo)
+        if dev != "cpu":
+            # GLiNER loads on the CPU and stays there unless moved; without
+            # this a GPU host paid for the CUDA wheels and got nothing.
+            try:
+                self._model = self._model.to(dev)
+            except Exception as exc:
+                pipeline_log.warning("GLiNER adapter %s could not move to %s (%s) "
+                                     "— staying on cpu", self.name, dev, exc)
 
     def predict(self, text: str) -> list[EntityHit]:
         if self._model is None or not text.strip():

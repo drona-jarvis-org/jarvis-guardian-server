@@ -5,8 +5,8 @@ first:
 
 | | What corroborates the patterns | Leaves the host |
 |---|---|:--:|
-| **Mode 1 — `local`** *(default)* | local NER models and a decision model | never |
-| **Mode 2 — `llm`** | an SLM or LLM via Bedrock, LiteLLM, vLLM or Ollama | scanned text → your model |
+| **Mode 1 — `local`** (alias `hybrid`) *(default)* | local NER models, then a local decision model adjudicating | never |
+| **Mode 2 — `llm`** (alias `llm-only`) | an SLM or LLM via Bedrock, LiteLLM, vLLM or Ollama — no NER models at all | scanned text → your model |
 | *variant — `regex`* | nothing: patterns and checksums alone | never |
 
 Both modes stand on the same deterministic floor: of the 133 entity
@@ -30,12 +30,13 @@ JG_MODE=regex
 | | `regex` | `local` *(default)* | `llm` |
 |---|:--:|:--:|:--:|
 | Regex + checksum validators | ● | ● | ● |
-| Local NER models | | ● | ● |
+| Local NER models | | ● | |
 | Independent LLM read | | | ● |
-| LLM precision control | | | ● |
+| Precision control | | ● local decision model | ● the LLM |
 | **Leaves the host** | never | never | scanned text → your LLM |
 | Credentials needed | none | none | provider key or IAM role |
-| Cold start | ~1 s | ~30 s (after model download) | ~30 s |
+| Models downloaded | none | spaCy + adjudicator | none |
+| Cold start | ~1 s | ~30 s (after model download) | ~2 s |
 | Finds names, diagnoses, free text | no | partly | yes |
 
 ---
@@ -51,8 +52,19 @@ anyone has chosen that. It is also the only mode that needs no credentials,
 so `docker compose up` gives a working scanner immediately.
 
 Catches every entity with a pattern, plus names, addresses, organisations and
-dates through the NER layer. What it is weaker at is meaning — a diagnosis
-written in prose, a salary that is just a number in a sentence.
+dates through the NER layer. A **precision check** then re-examines every
+candidate the NER and pattern layers found without independent corroboration,
+using a local decision model — laya or a zero-shot NLI model on CPU, kev-4b on
+a GPU host. Before 2.3.0 this stage needed a chat LLM, so mode 1 skipped it.
+
+That adjudicator may raise a candidate's confidence but not drop it: measured
+zero-shot these models reject real PII often enough that letting one delete a
+finding would manufacture false negatives. The numbers, and how to opt in once
+you have fine-tuned one on your own labels, are in
+[MODELS.md](MODELS.md#measured-why-a-local-backend-cannot-drop-a-finding).
+
+What mode 1 is weaker at is meaning — a diagnosis written in prose, a salary
+that is just a number in a sentence.
 
 ## `regex` — deterministic only
 
@@ -70,14 +82,19 @@ or matches constantly.
 
 ## `llm` — highest recall
 
-Adds two things to `local`:
+Replaces mode 1's local models with a provider:
 
 1. An **independent LLM read** of each chunk, given the entity definitions
    verbatim. This finds what has no shape — a medical diagnosis, a cause of
    death, a salary in context.
 2. **Precision control**: a second LLM call that adjudicates candidates the
    LLM layer did not already confirm, given the clustering evidence, and
-   upgrades or downgrades them.
+   upgrades or downgrades them. Unlike the local backends it *is* trusted to
+   downgrade, which is what it has always done.
+
+The **NER ensemble is off** in this mode, so nothing is downloaded: the LLM
+supplies the semantic read the local models were there for. `JG_NER_LAYER=true`
+runs both.
 
 The cost is latency and the fact that **the scanned text is sent to whatever
 you configured**. Point it at a model you run yourself — Ollama, vLLM, a
@@ -103,7 +120,9 @@ chunk ─┬─ regex layer   patterns + validators
             ↓
           vote      layer agreement → high / medium  (confidence_rules)
             ↓
-   precision control    LLM adjudicates what the llm layer did NOT confirm
+   precision control    a decision model or the LLM adjudicates what the
+                        llm layer did NOT confirm (mode 1: may raise
+                        confidence, may not drop)
             ↓
         drop low
 ```
@@ -113,8 +132,9 @@ to precision control where that is enabled. The rules are in `config.yml`
 under `confidence_rules` and the reasoning is in `app/pipeline/voting.py`.
 
 In `local` mode there is no LLM vote, so the ceiling is what regex and NER can
-agree on — which is exactly why a checksum matters. `payment_card` found by
-regex *and* passing Luhn is far stronger evidence than a 16-digit run.
+agree on plus whatever the precision check confirms — which is exactly why a
+checksum matters. `payment_card` found by regex *and* passing Luhn is far
+stronger evidence than a 16-digit run.
 
 ---
 
@@ -123,8 +143,9 @@ regex *and* passing Luhn is far stronger evidence than a 16-digit run.
 A mode is a default, not a cage. Any single layer can be forced:
 
 ```bash
-JG_MODE=local JG_PRECISION_CONTROL=true   # local detection, LLM adjudication
-JG_MODE=llm   JG_NER_LAYER=false          # skip the models, keep the LLM
+JG_MODE=local JG_PRECISION_CONTROL=false  # mode 1 without the precision check
+JG_MODE=local JG_PRECISION_BACKEND=llm    # local detection, LLM adjudication
+JG_MODE=llm   JG_NER_LAYER=true           # mode 2 plus the local NER ensemble
 ```
 
 Precedence is **environment → `config.yml` → mode preset**.
@@ -134,7 +155,10 @@ scan returns less than expected:
 
 ```json
 { "mode": "local", "regex_layer": true, "ner_layer": true,
-  "llm_layer": false, "precision_control": false, "entities": 133 }
+  "llm_layer": false, "precision_control": true, "device": "cpu",
+  "precision": { "backend": "nli", "usable": true, "leaves_host": false,
+                 "can_drop_findings": false },
+  "entities": 133 }
 ```
 
 ---

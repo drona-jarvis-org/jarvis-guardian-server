@@ -3,6 +3,7 @@ checkpoint that ships a `transformers` pipeline (Piiranha, ai4privacy/deberta,
 and whatever gets swapped in later via config, no code change needed)."""
 from __future__ import annotations
 
+from app.core import device
 from app.core.config import EnsembleModelConfig
 from app.core.logging import pipeline_log
 from app.models.base import EntityHit
@@ -18,10 +19,15 @@ class TokenClassificationAdapter:
 
     def load(self) -> None:
         from transformers import pipeline
-        pipeline_log.info("loading token-classification adapter %s (%s)", self.name, self._cfg.hf_repo)
+        pipeline_log.info("loading token-classification adapter %s (%s) on %s",
+                          self.name, self._cfg.hf_repo, device.resolve())
+        # device was hardcoded to -1 (CPU) here, so JG_DEVICE=cuda -- which
+        # docker-compose.gpu.yml sets -- did nothing at all and a GPU host ran
+        # the ensemble on its CPU while the documentation said otherwise.
         self._pipe = pipeline(
             "token-classification", model=self._cfg.hf_repo, tokenizer=self._cfg.hf_repo,
-            aggregation_strategy=self._cfg.aggregation_strategy, device=-1,
+            aggregation_strategy=self._cfg.aggregation_strategy,
+            device=device.hf_pipeline_device(),
         )
 
     def predict(self, text: str) -> list[EntityHit]:

@@ -47,3 +47,18 @@ psycopg2-binary==2.9.10
 # Also optional. Absent, pool_store keeps mappings in process memory, which is
 # correct for a single worker and wrong the moment there are two.
 redis==5.2.0
+
+# ── Precision control's local adjudicator (optional) ─────────────────────────
+# `laya` is the preferred mode-1 adjudicator but is NOT installed by default:
+# the `nli` backend reaches the same seam through `transformers`, which is
+# already here, so the stock image can always adjudicate without another
+# dependency. Install this to make `laya` selectable:
+#
+#   pip install laya
+#
+# laya's own README notes that transformers probes for TensorFlow at import
+# and can deadlock model construction when TF is present; the adapter sets
+# USE_TF=0 for you (app/pipeline/precision/laya_backend.py).
+#
+# Measure any backend before you trust it to drop findings:
+#   python scripts/probe_precision.py --backend laya

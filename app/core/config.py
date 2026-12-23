@@ -56,6 +56,54 @@ class LLMProviderConfig(BaseModel):
     max_retries: int = 0
 
 
+class PrecisionConfig(BaseModel):
+    """Which adjudicator precision control uses, and how sure it must be.
+
+    See app/pipeline/precision/__init__.py for what `auto` resolves to and the
+    rule it will not break.
+    """
+    backend: str = "auto"          # auto | laya | nli | kev | llm | none
+    # Two-sided band, not a cutoff: p >= threshold confirms, p <= 1-threshold
+    # rejects, in between is undecided and the bucket is left alone. 0.5 would
+    # make every near-tie move a bucket, which is the opposite of precision.
+    threshold: float = 0.65
+    # May a "no" verdict DROP a finding?
+    #
+    # A downgrade sends a candidate to `low`, and finalize drops `low`. So a
+    # backend allowed to downgrade is a backend allowed to delete a detection
+    # — and measured zero-shot, the local backends get that wrong in the
+    # expensive direction. scripts/probe_precision.py, 10 cases:
+    #
+    #   nli  (deberta-v3-base-zeroshot-v2.0)  6/10, and it rejected a REAL
+    #        payment card in a chargeback note at p=0.238
+    #   laya (convaiinnovations/laya 0.3.22)  1/4, rejected a real PAN and a
+    #        real email, and confirmed a documented placeholder at p=1.000
+    #        (it also warns its own temperatures are uncalibrated)
+    #
+    # So the local backends CONFIRM by default and never delete: an upgrade
+    # raises confidence on a true hit, and a "no" is recorded without dropping
+    # anything. That is the same fail-toward-scanning rule the guardian gate
+    # and the gateway already follow — for a DLP tool the false negative is
+    # the costly error.
+    #
+    # The chat LLM is exempt: downgrading is what `llm` mode's precision
+    # control has always done, on a model that reads the whole chunk.
+    # Fine-tune a local backend on your own labels, measure it with the probe,
+    # and set this true when it earns it.
+    allow_downgrade: bool = False
+    # How much text around a candidate the decision models get to see when a
+    # chunk is too long to send whole.
+    window_chars: int = 320
+    laya_repo: str = "convaiinnovations/laya"
+    laya_max_chars: int = 1600     # English encoder is 512 tokens
+    nli_repo: str = "MoritzLaurer/deberta-v3-base-zeroshot-v2.0"
+    nli_max_chars: int = 1600      # DeBERTa-v3 is 512 tokens
+    kev_url: str = ""              # e.g. http://kev:8009
+    kev_model: str = "kev-latest"
+    kev_max_chars: int = 6000      # kev-4b is 8192 tokens for the whole request
+    kev_timeout_s: int = 30
+
+
 class PresidioConfig(BaseModel):
     # CPU-only spaCy NLP engine backing the Presidio analyzer — no GPU is
     # ever used regardless of what's installed (see app/models/presidio_adapter.py).
@@ -125,18 +173,23 @@ def _expand_env(value: Any) -> Any:
 # the text being scanned never leaves the host — the correct posture for a DLP
 # tool, and the only one that needs no credentials to run at all.
 MODES: dict[str, dict[str, bool]] = {
-    # regex + validators + local NER models. Fully offline.
+    # MODE 1 — hybrid: regex + validators + the NER ensemble + a precision
+    # check. Fully offline: the adjudicator is a local decision model (laya,
+    # or the NLI model as fallback), or kev-4b over HTTP on a GPU host.
+    # See app/pipeline/precision/ for which one gets picked.
     "local": {
         "regex_layer": True,
         "ner_layer": True,
         "llm_layer": False,
-        "precision_control": False,
+        "precision_control": True,
     },
-    # adds an independent LLM read of each chunk, and LLM adjudication of
-    # candidates the LLM layer did not already confirm. Needs a provider.
+    # MODE 2 — llm-only: regex + validators + an LLM that both reads each
+    # chunk and adjudicates. No NER models are loaded at all, which is the
+    # point: this mode downloads nothing and pays a provider instead. Set
+    # JG_NER_LAYER=true to put the ensemble back alongside it.
     "llm": {
         "regex_layer": True,
-        "ner_layer": True,
+        "ner_layer": False,
         "llm_layer": True,
         "precision_control": True,
     },
@@ -150,6 +203,16 @@ MODES: dict[str, dict[str, bool]] = {
     },
 }
 DEFAULT_MODE = "local"
+
+# "hybrid" and "llm-only" are what the two modes are called in the docs, since
+# those names say what the pipeline does rather than where it runs. The config
+# keys stay "local" and "llm" so no existing .env, compose file or deployment
+# breaks on upgrade.
+MODE_ALIASES: dict[str, str] = {
+    "hybrid": "local",
+    "llm-only": "llm",
+    "llm_only": "llm",
+}
 
 
 def _load_yaml(path: Path) -> dict[str, Any]:
@@ -183,10 +246,11 @@ class Settings:
         self.mode: str = str(
             os.environ.get("JG_MODE") or detection.get("mode") or DEFAULT_MODE
         ).strip().lower()
+        self.mode = MODE_ALIASES.get(self.mode, self.mode)
         if self.mode not in MODES:
             raise ValueError(
-                f"unknown detection mode {self.mode!r}; "
-                f"expected one of {', '.join(sorted(MODES))}"
+                f"unknown detection mode {self.mode!r}; expected one of "
+                f"{', '.join(sorted(set(MODES) | set(MODE_ALIASES)))}"
             )
         preset = MODES[self.mode]
 
@@ -246,6 +310,13 @@ class Settings:
         # what was really one signal ("does an LLM think this is real PII").
         self.llm_provider = LLMProviderConfig(**(raw.get("llm_provider", {}) or {}))
         self.presidio = PresidioConfig(**(raw.get("presidio", {}) or {}))
+
+        # ── Precision control's adjudicator ─────────────────────────────────
+        # Which model answers "is this candidate real". `auto` picks one from
+        # the mode and the device; app/pipeline/precision/__init__.py has the
+        # table and the rule that auto will not send text off a host whose
+        # mode says it stays put.
+        self.precision = PrecisionConfig(**(raw.get("precision", {}) or {}))
 
         # ── Guardian (credential/secret gate — app/agents/*, /api/v1/guardian/*) ──
         # Moved here from jarvis_server so no LLM call is made outside this

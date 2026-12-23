@@ -31,14 +31,15 @@ def _all_layers_on():
 
 def _verdicts(raw: dict[str, bool]) -> dict[str, dict]:
     """{value: bool} -> {value: {"confirmed": bool, "context": None}} — the
-    real shape app.pipeline.llm_layer.precision_control returns (see its
-    module docstring); tests express verdicts as plain bools for
-    readability and this expands them at the mock boundary."""
+    real shape a precision backend returns (app/pipeline/precision/); tests
+    express verdicts as plain bools for readability and this expands them at
+    the mock boundary."""
     return {v: {"confirmed": ok, "context": None} for v, ok in raw.items()}
 
 
 def _run(regex, ner, llm, precision_verdicts=None,
-         layers=("regex", "ner", "llm"), precision_control=True):
+         layers=("regex", "ner", "llm"), precision_control=True,
+         allow_downgrade=True):
     """regex/ner/llm: list[{"value","type"}] each layer reports for the whole
     (single-chunk) document. precision_verdicts: {value: bool} returned by the
     mocked precision_control call.
@@ -58,8 +59,10 @@ def _run(regex, ner, llm, precision_verdicts=None,
          patch("app.pipeline.graph.regex_layer.fold", return_value=regex), \
          patch("app.pipeline.graph.ner_layer.merge", return_value=ner), \
          patch("app.pipeline.graph.llm_layer.detect", return_value=llm), \
-         patch("app.pipeline.graph.llm_layer.precision_control",
+         patch("app.pipeline.graph.precision.adjudicate",
                return_value=_verdicts(precision_verdicts or {})), \
+         patch("app.pipeline.graph.precision.downgrades_enabled",
+               return_value=allow_downgrade), \
          patch("app.pipeline.graph.presidio_adapter.predict", return_value=([], [])), \
          patch("app.pipeline.graph.registry.run_ensemble", return_value=[]):
         return run_detection("some document text")
@@ -150,7 +153,7 @@ def test_precision_control_context_lands_regardless_of_verdict():
                return_value=[{"value": "HDFC0000521", "type": "ifsc_code"}]), \
          patch("app.pipeline.graph.ner_layer.merge", return_value=[]), \
          patch("app.pipeline.graph.llm_layer.detect", return_value=[]), \
-         patch("app.pipeline.graph.llm_layer.precision_control",
+         patch("app.pipeline.graph.precision.adjudicate",
                return_value={"HDFC0000521": {"confirmed": True, "context": "branch code HDFC0000521 for"}}), \
          patch("app.pipeline.graph.presidio_adapter.predict", return_value=([], [])), \
          patch("app.pipeline.graph.registry.run_ensemble", return_value=[]):

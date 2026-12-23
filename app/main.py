@@ -14,12 +14,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.api.v1.router import api_router
-from app.core import trace
+from app.core import device, trace
 from app.core.config import settings
 from app.core.entity_taxonomy import TAXONOMY
 from app.core.logging import setup_logging
 from app.db.session import db_enabled, entity_source
 from app.models import presidio_adapter, registry
+from app.pipeline import precision
 
 log = logging.getLogger(__name__)
 
@@ -40,7 +41,7 @@ def create_app() -> FastAPI:
         # Keep this in step with the control plane's app_version. It is what
         # /openapi.json advertises, so a client generated against this engine
         # was being told it had pinned 0.1.0 of a 2.x service.
-        version="2.2.0",
+        version="2.3.0",
         lifespan=lifespan,
     )
     app.include_router(api_router)
@@ -112,6 +113,14 @@ def create_app() -> FastAPI:
             degraded.append(f"entity definitions: {source} — detection runs on "
                             f"the shipped CSV, and edits made in the portal are "
                             f"NOT in use")
+        # Precision control is configured ON but its adjudicator cannot run:
+        # the stage silently does nothing, so nothing is ever downgraded and
+        # the operator reads a confidence that no model actually checked.
+        prec = precision.status()
+        if prec["backend"] != "none" and prec["usable"] is False:
+            degraded.append(f"precision control backend '{prec['backend']}' is "
+                            f"not usable ({prec['detail']}) — candidates are "
+                            f"NOT being adjudicated")
         return {"status": "degraded" if degraded else "ok",
                 "service": "jarvis_guard_server",
                 "mode": settings.mode,
@@ -121,6 +130,8 @@ def create_app() -> FastAPI:
                 "ner_layer": settings.ner_layer_enabled,
                 "llm_layer": settings.llm_layer_enabled,
                 "precision_control": settings.precision_control_enabled,
+                "precision": prec,
+                "device": device.resolve(),
                 "ensemble_ready": registry.is_ready(),
                 "presidio_ready": presidio_adapter.is_ready(),
                 "ner_model_ready": presidio_adapter.ner_ready(),

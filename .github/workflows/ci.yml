@@ -136,6 +136,10 @@ jobs:
           sed -i 's/^JG_ADMIN_TOKEN=/JG_ADMIN_TOKEN=ci/' .env
           docker compose config >/dev/null
           docker compose -f docker-compose.yml -f docker-compose.gpu.yml config >/dev/null
+          # The opt-in kev-4b adjudicator override. Never started here -- it
+          # pulls a 4B base model -- but a broken override would only surface
+          # on the GPU host that needs it, which is the worst place to find it.
+          docker compose -f docker-compose.yml -f docker-compose.kev.yml config >/dev/null
       # The API image carries torch, transformers and spaCy. A stock runner
       # has ~14 GB free and the build exhausted it ("No space left on
       # device"), so reclaim the toolchains this job does not use first.

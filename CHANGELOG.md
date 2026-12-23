@@ -4,6 +4,104 @@ All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] — 2026-12-23
+
+Mode 1 gets the precision check it never had. The stage existed, but only a
+chat LLM could adjudicate — so `local` mode skipped it entirely, detected,
+and never second-guessed itself. Nothing in mode 1 could ever reach `low`.
+
+### Added
+
+- **A pluggable precision-control adjudicator** (`app/pipeline/precision/`).
+  Four backends answer one question behind one call, selected with
+  `JG_PRECISION_BACKEND`:
+
+  | | Model | Runs | Network |
+  |---|---|---|---|
+  | `laya` | `convaiinnovations/laya`, 421M | in-process, CPU | none |
+  | `nli` | `MoritzLaurer/deberta-v3-base-zeroshot-v2.0`, 184M, MIT | in-process, CPU | none |
+  | `kev` | `jaredpalmer/kev-4b`, Apache-2.0 | its own server | to `JG_PRECISION_KEV_URL` |
+  | `llm` | the configured provider | remote | to the provider |
+
+  laya and kev turn out to share one request schema — a `state` plus typed
+  `questions`, answered with calibrated probabilities — so one question
+  builder serves both. `nli` asks the same thing as a two-way forced choice
+  so an opinion-free candidate lands mid-band and is left alone.
+
+  `auto` picks `llm` in mode 2, `kev` on a GPU host with a **local** kev URL,
+  and otherwise `laya`, falling back to `nli` when laya is not installed.
+  **`auto` will never select a backend that sends the scanned text off a host
+  whose mode promises it stays put** — a remote kev URL has to be named
+  explicitly, and `/health` then reports `leaves_host: true`.
+
+- `docker-compose.kev.yml`: an opt-in kev-4b sidecar for a GPU host, not
+  published, reachable only inside the compose network.
+- `scripts/probe_precision.py`: measure a backend on ten built-in cases, or
+  your own, before trusting it.
+- `/health` now reports `precision` (backend, usability, `leaves_host`,
+  `can_drop_findings`) and `device`, and degrades when precision control is
+  configured on but its adjudicator cannot run.
+
+### Changed
+
+- **Mode 1 (`local`) runs precision control by default.** It adds one model
+  to a first start (~369 MB for `nli`, the fallback that needs no extra
+  dependency).
+- **Mode 2 (`llm`) no longer loads the NER ensemble.** The modes are now
+  cleanly opposed: mode 1 downloads models and makes no network call, mode 2
+  downloads nothing and pays a provider. `JG_NER_LAYER=true` restores it.
+- `hybrid` and `llm-only` are accepted as aliases for `local` and `llm`. The
+  config keys are unchanged, so no existing `.env` or compose file breaks.
+- Three `JG_MODE` values are still valid; `regex` is unchanged and still runs
+  no precision check.
+
+### Fixed
+
+- **`JG_DEVICE` was read by nothing.** `docker-compose.gpu.yml` set it, the
+  token-classification adapter passed a hardcoded `device=-1`, and GLiNER was
+  never moved off the CPU — so a host that had rebuilt with the CUDA wheels
+  and mounted its GPUs ran every model on its CPU while `docs/MODELS.md` said
+  otherwise. `app/core/device.py` resolves it once (default `auto`) and both
+  adapters honour it. Asking for a GPU that is not there now says so instead
+  of silently running on the CPU.
+- `docs/MODELS.md` claimed laya fits questions into a 192-token budget. The
+  English checkpoint is 512 tokens and the multilingual one 1024.
+
+### Security
+
+- **A local adjudicator cannot delete a finding.** A "no" verdict downgrades a
+  candidate to `low`, and `finalize` drops `low` — so a backend allowed to
+  downgrade is a backend allowed to delete a detection. Measured zero-shot
+  with the new probe, ten cases:
+
+  * `nli` scored 6/10 and **rejected a real payment card** in a chargeback
+    note at p=0.238; it also confirmed a documented example address at
+    p=0.873.
+  * `laya` 0.3.22 scored 1/4 — it rejected a real PAN and a real email, and
+    confirmed a placeholder PAN at **p=1.000**. The package warns its own
+    temperatures are uncalibrated, and that probability is what this stage
+    thresholds on.
+
+  Shipping either as a downgrading adjudicator would have made the precision
+  check manufacture false negatives in a DLP tool. The local backends are
+  therefore **confirm-only**: an upgrade raises confidence, a rejection is
+  counted, traced and ignored. `precision.allow_downgrade` opts in once a
+  backend has earned it on your own data. The chat LLM is exempt — downgrading
+  is what mode 2's precision control has always done.
+
+### Tests
+
+- 31 new engine tests: backend selection per mode and device; the local-URL
+  rule, including the case where a remote kev URL is configured and `auto`
+  still refuses it; `/health`'s `leaves_host`; the confirm-only guarantee
+  end-to-end through the real pipeline, with the companion test proving the
+  same rejection *does* drop when downgrades are allowed; the undecided band;
+  abstain and `route: review` handling; malformed answers; long-chunk
+  splitting so a candidate is never outside the text it is asked about; and
+  every backend degrading to "no adjudication" instead of raising.
+- The pipeline tests now patch `precision.adjudicate` rather than
+  `llm_layer.precision_control`, which is where the seam actually is.
+
 ## [2.2.0] — 2026-12-22
 
 One port. The entity portal is a page on the control plane now, and the

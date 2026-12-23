@@ -3,8 +3,9 @@
 Every model Jarvis Guardian can use, what it is for, and how to switch it.
 
 Nothing here is required to run the scanner. In `regex` mode no model is
-loaded at all. In the default `local` mode one model is loaded — spaCy's NER
-engine behind Presidio — and the rest are opt-in.
+loaded at all. In the default `local` mode two are loaded — spaCy's NER engine
+behind Presidio, and a small decision model that adjudicates the precision
+check — and the rest are opt-in.
 
 All weights are downloaded on first start into the `models` volume, so the
 download happens once per host rather than once per image pull. In an
@@ -66,8 +67,8 @@ from the taxonomy, not from `config.yml`.
 | | CPU | GPU |
 |---|---|---|
 | How | the default | rebuild with the CUDA wheels, then `docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d` |
-| Needs | nothing | NVIDIA Container Toolkit; `JG_DEVICE=cuda` |
-| Affects | everything | **the ensemble only** |
+| Needs | nothing | NVIDIA Container Toolkit; `JG_DEVICE=auto` or `cuda` |
+| Affects | everything | **the ensemble and the precision backend** |
 
 The shipped image carries **CPU-only torch**, and is 2.13 GB. The CUDA build
 takes it to 9.13 GB for something the default configuration cannot use, so a
@@ -76,7 +77,15 @@ GPU host rebuilds:
 
 Presidio's spaCy engine is CPU-only whatever is installed, so `regex` mode and
 the Presidio half of `local` mode gain nothing from a GPU. Turn the ensemble
-on before adding one, or it will sit idle.
+on, or point `JG_PRECISION_KEV_URL` at a kev server, before adding one — with
+neither, the GPU sits idle.
+
+`JG_DEVICE` defaults to `auto`, which uses an accelerator when torch reports
+one. Before 2.3.0 it was read by nothing at all: `docker-compose.gpu.yml` set
+it, the token-classification adapter passed a hardcoded `device=-1`, and
+GLiNER was never moved off the CPU — so a host that had rebuilt with the CUDA
+wheels and mounted its GPUs still ran every model on its CPU, while this page
+said otherwise. Both adapters honour it now.
 
 ---
 
@@ -126,29 +135,92 @@ which is why `local` is the default.
 
 ---
 
-## 4. System One decision models — experimental
+## 4. Precision control's adjudicator — mode 1's decision model
 
-"System One" models answer a typed question about a document and return
-probabilities, rather than generating text. They are a promising fit for
-"does this document contain an Aadhaar number?" because the answer is a
-decision, not prose.
+Precision control re-examines every candidate that no independent LLM read
+confirmed (regex-only, ner-only, regex+ner) and adjusts its confidence. Until
+2.3.0 only a chat LLM could do that, so `local` mode skipped the stage
+entirely: it detected and never second-guessed itself, and nothing could ever
+reach `low`.
 
-| Model | Where it runs |
-|---|---|
-| [`convaiinnovations/laya`](https://huggingface.co/convaiinnovations/laya) | locally, via the `laya` SDK (~843 MB English checkpoint) |
-| `jaredpalmer/kev-4b`, `kev-9b` | OpenRouter Decisions API |
-| `typesafe/jev-1.13` | OpenRouter Decisions API |
+Four backends answer the same question now, chosen with `JG_PRECISION_BACKEND`.
 
-**Not wired into the pipeline yet**, and deliberately not presented as a mode.
-The evaluation harness that compares them lives outside this repository; the
-results so far are not strong enough to make one a default, and shipping a
-mode whose quality we cannot stand behind would be worse than shipping none.
+| Backend | Model | Size | Runs | Network |
+|---|---|---|---|---|
+| `laya` | [`convaiinnovations/laya`](https://huggingface.co/convaiinnovations/laya) — ModernBERT-large, 421M, 512 tokens | ~840 MB | in-process, CPU | none |
+| `nli` | [`MoritzLaurer/deberta-v3-base-zeroshot-v2.0`](https://huggingface.co/MoritzLaurer/deberta-v3-base-zeroshot-v2.0) — 184M, MIT | ~369 MB | in-process, CPU | none |
+| `kev` | [`jaredpalmer/kev-4b`](https://openrouter.ai/jaredpalmer/kev-4b) — Qwen3.5-4B-Base + LoRA + pointer head, Apache-2.0 | ~9 GB VRAM | **its own server** | to `JG_PRECISION_KEV_URL` |
+| `llm` | whatever `JG_LLM_*` points at | — | remote | to the provider |
 
-If you want to experiment, the integration point is a new adapter in
-`app/models/` alongside `gliner_adapter.py`, registered in
-`app/models/registry.py`. `laya` fits each question into a 192-token budget
-and silently drops the rest of a long definition — the taxonomy's definitions
-are far longer than that, which is the first problem to solve.
+`auto` (the default) picks: `llm` in mode 2; `kev` on a GPU host when a
+**local** kev URL is set; otherwise `laya`, or `nli` when laya is not
+installed. `auto` will never select a backend that sends the scanned text off
+a host whose mode promises it stays put — a remote kev URL has to be named
+explicitly, and `/health` then reports `leaves_host: true`.
+
+`laya` needs `pip install laya`, which the default image does not carry;
+`nli` loads through `transformers`, which it does. That is why `nli` is the
+guaranteed fallback.
+
+### kev-4b is a server, not a library
+
+kev does not load through `transformers`. It runs as its own process:
+
+```bash
+uv sync --extra serve
+python -m kev.serve --run jaredpalmer/kev-4b    # POST /v1/systemone
+```
+
+`docker-compose.kev.yml` runs one next to the engine on a GPU host:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.kev.yml up -d
+```
+
+It is opt-in because first start pulls Qwen3.5-4B-Base plus the adapter. Like
+the engine, it is not published — only the compose network reaches it, which
+is what keeps mode 1's promise intact.
+
+### Measured: why a local backend cannot drop a finding
+
+A "no" verdict downgrades a candidate to `low`, and `finalize` drops `low`. So
+a backend allowed to downgrade is a backend allowed to **delete a detection**.
+Measured zero-shot with [`scripts/probe_precision.py`](../scripts/probe_precision.py),
+10 cases — five real values in business context, five placeholders a regex
+cannot tell apart:
+
+| Backend | Correct | What it got wrong |
+|---|---|---|
+| `nli` | 6/10, 2 undecided | **Rejected a real payment card** in a chargeback note at p=0.238. Confirmed a documented example address at p=0.873. |
+| `laya` 0.3.22 | 1/4 | Rejected a real PAN and a real email. Confirmed a placeholder PAN at **p=1.000**. Warns its own temperatures are uncalibrated — and that probability is what this stage thresholds on. |
+
+laya's authors describe it as a base to specialise, not a zero-shot engine,
+and this is what that means in practice.
+
+So the local backends **confirm only**. An upgrade raises confidence on a true
+hit; a rejection is counted, logged and ignored. The stage can gain
+information but never lose a finding, which is the same fail-toward-scanning
+rule the gateway and the guardian gate follow — in a DLP tool the false
+negative is the expensive error.
+
+The chat LLM is exempt: downgrading is what mode 2's precision control has
+always done, on a model that reads the whole chunk.
+
+To let a local backend drop findings, earn it — fine-tune on your own labels,
+re-run the probe against your own data, then set:
+
+```bash
+JG_PRECISION_ALLOW_DOWNGRADE=true
+```
+
+`/health` reports `precision.can_drop_findings` either way.
+
+### Still not wired in
+
+`jaredpalmer/kev-9b`, `typesafe/jev-1.13` and laya's `vegaml` engine answer
+the same schema and would drop into `app/pipeline/precision/` as another
+backend. They are not shipped as options because nothing here has measured
+them.
 
 ---
 
@@ -159,9 +231,10 @@ Rough resident memory per worker, CPU:
 | Configuration | RAM |
 |---|---|
 | `regex` mode | ~250 MB |
-| `local`, spaCy only (default) | ~1.2 GB |
-| `local` + GLiNER | ~2.6 GB |
-| `local` + all three | ~4.5 GB |
+| `llm` mode (mode 2 — no local models) | ~250 MB |
+| `local` (mode 1 — spaCy + the NLI adjudicator) | ~1.6 GB |
+| `local` + GLiNER | ~3.0 GB |
+| `local` + all three ensemble models | ~4.9 GB |
 
 `JG_WORKERS` multiplies this — each worker loads its own copy. Raise it only
 once CPU is the bottleneck rather than memory.
