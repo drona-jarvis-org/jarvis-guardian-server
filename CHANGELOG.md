@@ -33,7 +33,42 @@ else runs on, and anonymisation gets realistic replacements that need no model.
 - `guardian.categories` — which entity categories the credential gate blocks
   on, default `["secret"]`.
 - `category` and `risk` on `TaxonomyEntry`; `docs/ANONYMISATION.md`.
-- 45 tests (`test_surrogate_banks.py`, rewritten `test_guardian.py`).
+- **`scripts/benchmark_entities.py`** — per-entity precision/recall/F1 over a
+  hand-written gold corpus and over all 133 entities, scored against hard
+  negatives, with published results in **`docs/BENCHMARK.md`**. It refuses to
+  score if the models did not load rather than reporting a page of zeros.
+- **`scripts/api_smoke.py`** — walks every engine route against a registered
+  app with the real models loaded, checking what the responses mean rather
+  than their shape. 25 checks, all passing.
+- Tests for the three LLM providers, which had none. They mock the SDK and
+  assert on what the provider asked it to do, so Bedrock, LiteLLM and Ollama
+  are all covered without an account.
+- 59 tests in all (`test_surrogate_banks.py`, rewritten `test_guardian.py`,
+  `test_llm_providers.py`, label-mapping regressions).
+
+### Fixed
+
+- **Every person's name was reported as `reference_id`.** Presidio's spaCy
+  recognizer emits `PERSON`, the pipeline explicitly asks for `PERSON`, and
+  the alias table had no entry for it, so names normalised onto the catch-all
+  for labels we did not anticipate. The span was still found, masked and
+  anonymised — which is why it went unnoticed — but under a type the taxonomy
+  does not define, matching no definition, no compliance mapping and no
+  surrogate bank. `UK_NHS` and `AU_MEDICARE` now map onto
+  `health_insurance_member_id` as well.
+- **Four checksummed entities could never produce a detection.**
+  `bank_routing_code` and `national_provider_identifier_npi` handed the whole
+  match — label included — to the checksum, and `luhn` was hardcoded as the
+  *card* validator requiring 13–19 digits, so the 10-digit `saudi_national_id`
+  and `saudi_iqama_number` always failed. Both silent. The card-specific
+  handling is now `luhn_card`; all four score F1 1.000.
+- **`pip install laya`, as `requirements.txt` instructed, broke the engine.**
+  laya needs transformers >= 4.48, pip resolves to transformers 5.x, and that
+  requires torch >= 2.6 against a pinned 2.4.1 — so transformers disables
+  PyTorch and the NER ensemble, the `nli` backend and laya itself all stop
+  loading, each with its own unrelated-looking warning. Documented install is
+  now `pip install laya "transformers>=4.48,<5"`, and startup reports the
+  condition once in terms of its cause.
 
 ### Changed
 

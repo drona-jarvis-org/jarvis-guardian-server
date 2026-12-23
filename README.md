@@ -453,6 +453,7 @@ Full detail, including what fails open and what fails closed:
 | [GATEWAY.md](docs/GATEWAY.md) | Running without an agent, and its limits |
 | [ENTITIES.md](docs/ENTITIES.md) | All 133 entities, generated from the seed |
 | [MODES.md](docs/MODES.md) | The modes and the confidence model |
+| [BENCHMARK.md](docs/BENCHMARK.md) | Measured precision/recall/F1, per entity |
 | [ANONYMISATION.md](docs/ANONYMISATION.md) | Surrogate banks, the three strategies, reversibility |
 | [MODELS.md](docs/MODELS.md) | Every model, with Hugging Face links, sizes, CPU/GPU |
 | [COMPLIANCE.md](docs/COMPLIANCE.md) | Regulation mapping, and its limits |
