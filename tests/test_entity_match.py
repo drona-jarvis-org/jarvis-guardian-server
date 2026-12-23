@@ -32,3 +32,39 @@ def test_cluster_keeps_different_types_separate():
     ]
     clusters = cluster_hits(hits)
     assert len(clusters) == 2
+
+
+# ── Every label the pipeline consults must reach a real type ─────────────────
+#
+# Presidio's `PERSON` — the commonest PII label there is — had no alias, so
+# every name the NER layer found was reported as `reference_id`. It was still
+# masked and anonymised, which is why nothing looked broken, but under a type
+# the taxonomy does not define: no definition to edit, no compliance mapping,
+# no surrogate bank, nothing in the entity editor.
+
+def test_a_person_label_is_a_person_name():
+    from app.pipeline.entity_types import normalize_type
+    for label in ("PERSON", "person", "PERSON_NAME", "NAME"):
+        assert normalize_type(label) == "person_name", label
+
+
+def test_no_consulted_presidio_label_falls_through_to_the_fallback():
+    """reference_id is the catch-all for labels we did not anticipate. A label
+    this pipeline deliberately ASKS Presidio for is one we anticipated, so
+    landing on the fallback means an alias is missing."""
+    from app.core.prompts import PRESIDIO_ENTITIES
+    from app.pipeline.entity_types import normalize_type
+    fell_through = [l for l in PRESIDIO_ENTITIES if normalize_type(l) == "reference_id"]
+    assert fell_through == [], f"no alias for: {fell_through}"
+
+
+def test_every_alias_points_at_a_real_slug():
+    """An alias naming a slug the taxonomy does not define is worse than no
+    alias: the type string reaches the anonymisation tag and the stored
+    mapping while matching no definition, no prompt line and no recognizer."""
+    from app.core.entity_taxonomy import TAXONOMY_BY_SLUG
+    from app.core.prompts import ALL_TYPES
+    from app.pipeline.entity_types import _ALIASES
+    known = set(TAXONOMY_BY_SLUG) | set(ALL_TYPES)
+    dangling = {k: v for k, v in _ALIASES.items() if v not in known}
+    assert dangling == {}, f"aliases pointing nowhere: {dangling}"

@@ -70,6 +70,13 @@ _ALIASES: dict[str, str] = {
     **_TAXONOMY_ALIASES,
     # organization / misc — not part of the CSV taxonomy; see
     # app.core.prompts's docstring on why these stay as auxiliary types.
+    # "person" is Presidio's spaCy label and the single most common one this
+    # pipeline sees. It had no alias, and person_name's own aliases are just
+    # ("name",), so EVERY name found by the NER layer was reported as
+    # reference_id: masked and anonymised, but under a type the taxonomy does
+    # not define — so it matched no definition, no compliance mapping, and no
+    # surrogate bank, and the entity editor had nothing to show for it.
+    "person": PERSON_NAME,
     "organization": ORGANIZATION, "org": ORGANIZATION, "company": ORGANIZATION,
     "username": USERNAME, "useragent": USERNAME,
     "url": URL,
@@ -88,14 +95,16 @@ _ALIASES: dict[str, str] = {
     "sg_nric_fin": "ssn",
     "au_tfn": "tax_id",
     "au_abn": ORGANIZATION, "au_acn": ORGANIZATION,
-    # UK_NHS and AU_MEDICARE are still consulted (app.core.prompts.
-    # PRESIDIO_ENTITIES) but have no alias here on purpose: the taxonomy has no
-    # health-insurance entity to map them onto, so they fall through to
-    # REFERENCE_ID and are still reported, masked and anonymised — as a generic
-    # sensitive span rather than a mislabelled specific one. An alias pointing
-    # at a slug the taxonomy does not define would be worse than none: the type
-    # string would reach the anonymisation tag and the pii_mappings row while
-    # matching no definition, no prompt line and no recognizer.
+    # UK_NHS and AU_MEDICARE used to be left unmapped, on the reasoning that
+    # the taxonomy had no health-insurance entity to carry them. It does —
+    # `health_insurance_member_id`, category phi — so they land there rather
+    # than on the generic fallback. An alias pointing at a slug the taxonomy
+    # does NOT define would still be worse than none: the type string would
+    # reach the anonymisation tag and the pii_mappings row while matching no
+    # definition, no prompt line and no recognizer. That is why this mapping
+    # is checked by test_every_alias_points_at_a_real_slug.
+    "uk_nhs": "health_insurance_member_id",
+    "au_medicare": "health_insurance_member_id",
 
     "es_nif": "tax_id", "it_fiscal_code": "tax_id",
     "it_driver_license": "driving_licence_number", "it_vat_code": "tax_id",
