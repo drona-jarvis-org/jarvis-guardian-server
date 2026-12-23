@@ -30,12 +30,43 @@ _adapters: list[ModelAdapter] = []
 _loaded = False
 
 
+def warn_if_torch_is_disabled() -> None:
+    """Say so ONCE, loudly, if transformers has turned PyTorch off.
+
+    transformers silently disables torch when it finds a version older than
+    it requires -- transformers 5 wants torch >= 2.6 and this image pins
+    2.4.1 -- and then carries on with tokenizers only. Every torch-backed
+    model fails after that, each with its own unrelated-looking error:
+    laya reports `name 'nn' is not defined`, the NLI backend reports a load
+    failure, the ensemble reports nothing at all. The usual way into this
+    state is `pip install laya`, which resolves transformers upward.
+
+    One line naming the real cause beats three that describe symptoms.
+    """
+    try:
+        import torch
+        from transformers.utils import is_torch_available
+    except ImportError:
+        return
+    if is_torch_available():
+        return
+    import transformers
+    pipeline_log.error(
+        "transformers %s has DISABLED PyTorch (found torch %s, which it "
+        "considers too old). Every torch-backed model -- the NER ensemble, "
+        "the nli and laya precision backends -- will fail to load. Install "
+        'transformers>=4.48,<5, or raise torch. See requirements.txt.',
+        transformers.__version__, torch.__version__,
+    )
+
+
 def startup() -> None:
     """Load every enabled adapter. No-op (and safe to call) if
     the NER layer is disabled — nothing gets loaded, no memory spent."""
     global _loaded
     if _loaded:
         return
+    warn_if_torch_is_disabled()
     if not settings.ner_layer_enabled:
         pipeline_log.info("detection.ner_layer=false — ensemble not loaded")
         _loaded = True

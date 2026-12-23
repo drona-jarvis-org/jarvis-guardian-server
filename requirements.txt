@@ -49,16 +49,27 @@ psycopg2-binary==2.9.10
 redis==5.2.0
 
 # ── Precision control's local adjudicator (optional) ─────────────────────────
-# `laya` is the preferred mode-1 adjudicator but is NOT installed by default:
-# the `nli` backend reaches the same seam through `transformers`, which is
-# already here, so the stock image can always adjudicate without another
-# dependency. Install this to make `laya` selectable:
+# `laya` is NOT installed by default: the `nli` backend reaches the same seam
+# through `transformers`, which is already here, so the stock image can always
+# adjudicate without another dependency.
 #
-#   pip install laya
+# DO NOT run a bare `pip install laya`. It used to say that here and it breaks
+# this image. laya needs transformers >= 4.48 (its checkpoint is ModernBERT,
+# which 4.45 does not know), so pip resolves to transformers 5.x -- and
+# transformers 5 requires torch >= 2.6 while this file pins 2.4.1. Finding a
+# torch it will not use, transformers DISABLES PyTorch and carries on with
+# tokenizers only. Nothing raises. What you get is laya failing to load, the
+# `nli` backend failing to load, and the whole NER ensemble failing to load,
+# each logged as its own unrelated-looking warning.
+#
+# Install it with the ceiling, which is measured to work against torch 2.4.1:
+#
+#   pip install laya "transformers>=4.48,<5"
 #
 # laya's own README notes that transformers probes for TensorFlow at import
 # and can deadlock model construction when TF is present; the adapter sets
 # USE_TF=0 for you (app/pipeline/precision/laya_backend.py).
 #
-# Measure any backend before you trust it to drop findings:
+# Measure any backend before you trust it to drop findings -- on this VM laya
+# scored 4/10 and rejected three real values, `nli` 5/10 and rejected one:
 #   python scripts/probe_precision.py --backend laya
