@@ -181,11 +181,17 @@ def main() -> int:
             print(f"  SKIP  GET /entities — {r.status_code}, no entity store "
                   "configured (set JG_DATABASE_URL to cover these)")
 
+        # A valid Verhoeff number and a broken one, so the response proves the
+        # named validator actually ran rather than just the regex.
         r = c.post("/api/v1/entities/test-pattern", headers={**h, **admin},
                    json={"regex_patterns": r"\b[2-9][0-9]{11}\b",
-                         "samples": ["621874998311", "nothing here"],
+                         "text": "good 609857293761 bad 609857293762",
                          "validator": "verhoeff"})
-        check("POST /entities/test-pattern", r.status_code == 200, r.text[:200])
+        ok = r.status_code == 200
+        found = [m["value"] for m in r.json().get("matches", [])] if ok else []
+        check("POST /entities/test-pattern", ok, r.text[:200])
+        check("  the named validator runs, not just the regex",
+              found == ["609857293761"], f"matched {found}")
 
     print(f"\n{len(PASS)} passed, {len(FAIL)} failed")
     if FAIL:
