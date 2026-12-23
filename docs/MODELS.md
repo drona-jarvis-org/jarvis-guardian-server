@@ -153,14 +153,23 @@ Four backends answer the same question now, chosen with `JG_PRECISION_BACKEND`.
 | `llm` | whatever `JG_LLM_*` points at | — | remote | to the provider |
 
 `auto` (the default) picks: `llm` in mode 2; `kev` on a GPU host when a
-**local** kev URL is set; otherwise `laya`, or `nli` when laya is not
-installed. `auto` will never select a backend that sends the scanned text off
-a host whose mode promises it stays put — a remote kev URL has to be named
-explicitly, and `/health` then reports `leaves_host: true`.
+**local** kev URL is set; otherwise **`nli`**. `auto` will never select a
+backend that sends the scanned text off a host whose mode promises it stays
+put — a remote kev URL has to be named explicitly, and `/health` then reports
+`leaves_host: true`.
 
-`laya` needs `pip install laya`, which the default image does not carry;
-`nli` loads through `transformers`, which it does. That is why `nli` is the
-guaranteed fallback.
+`auto` preferred `laya` until the two were measured against each other. On
+the ten-case probe (`scripts/probe_precision.py`) `nli` scores 5/10 and
+wrongly rejects one real value; `laya` scores 4/10 and wrongly rejects three.
+`nli` also loads through `transformers`, which the image already carries,
+while `laya` needs an extra install that has to pin transformers (see
+`requirements.txt`). Better score and no extra dependency, so there is
+nothing left for `auto` to prefer `laya` for — naming it explicitly still
+selects it.
+
+Neither is good enough to delete a finding on its own, which is why
+`precision.allow_downgrade` is false and precision control is off by default
+in mode 1. See [BENCHMARK.md](BENCHMARK.md).
 
 ### kev-4b is a server, not a library
 

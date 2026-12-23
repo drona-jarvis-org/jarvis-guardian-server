@@ -105,7 +105,14 @@ def resolve() -> str:
                 "is not set, so kev-4b cannot be used — falling back to a "
                 "CPU-sized backend. Run a kev server (see docker-compose.kev.yml) "
                 "and set that variable to use the GPU for adjudication.")
-    return "laya" if laya_backend.available()[0] else "nli"
+    # nli, not laya. `auto` preferred laya until its accuracy was actually
+    # measured: on the ten-case probe (scripts/probe_precision.py) nli scores
+    # 5/10 and wrongly rejects one real value, laya 4/10 and wrongly rejects
+    # three. nli also ships with the image, where laya needs an extra install
+    # that has to pin transformers (see requirements.txt). Better score, no
+    # extra dependency -- there is nothing left for `auto` to prefer laya for.
+    # Naming laya explicitly still selects it.
+    return "nli"
 
 
 def downgrades_enabled() -> bool:
