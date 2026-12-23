@@ -188,10 +188,14 @@ def main() -> int:
                          "text": "good 609857293761 bad 609857293762",
                          "validator": "verhoeff"})
         ok = r.status_code == 200
-        found = [m["value"] for m in r.json().get("matches", [])] if ok else []
+        # The endpoint ANNOTATES rather than filters, which is right for an
+        # editor preview: an operator needs to tell "the regex did not match"
+        # apart from "it matched and the check digit failed".
+        seen = {m["value"]: m["validator_passed"]
+                for m in r.json().get("matches", [])} if ok else {}
         check("POST /entities/test-pattern", ok, r.text[:200])
         check("  the named validator runs, not just the regex",
-              found == ["609857293761"], f"matched {found}")
+              seen == {"609857293761": True, "609857293762": False}, f"got {seen}")
 
     print(f"\n{len(PASS)} passed, {len(FAIL)} failed")
     if FAIL:
