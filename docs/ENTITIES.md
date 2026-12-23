@@ -213,7 +213,7 @@ These are also what the **credential gate** (`/api/v1/guardian/*`) blocks on. It
 |---|---|---|---|---|---|
 | Bank Identification Number (BIN) | `bank_identification_number_bin` | GLOBAL | PCI-DSS | medium | regex, NER, LLM |
 | Card Expiry Date | `card_expiry_date` | GLOBAL | PCI-DSS | high | regex, NER, LLM |
-| Card Number (Primary Account Number) | `payment_card` | GLOBAL | PCI-DSS,GDPR,CCPA,DPDPA,PDPL | critical | regex, `luhn`, NER, LLM |
+| Card Number (Primary Account Number) | `payment_card` | GLOBAL | PCI-DSS,GDPR,CCPA,DPDPA,PDPL | critical | regex, `luhn_card`, NER, LLM |
 | Cardholder Name | `cardholder_name` | GLOBAL | PCI-DSS | high | NER, LLM |
 | Credit Card Track Data | `credit_card_track_data` | GLOBAL | PCI-DSS | critical | regex, NER, LLM |
 | CVV / CVC | `cvv` | GLOBAL | PCI-DSS | critical | regex, NER, LLM |
