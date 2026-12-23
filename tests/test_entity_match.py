@@ -54,7 +54,8 @@ def test_no_consulted_presidio_label_falls_through_to_the_fallback():
     landing on the fallback means an alias is missing."""
     from app.core.prompts import PRESIDIO_ENTITIES
     from app.pipeline.entity_types import normalize_type
-    fell_through = [l for l in PRESIDIO_ENTITIES if normalize_type(l) == "reference_id"]
+    fell_through = [name for name in PRESIDIO_ENTITIES
+                    if normalize_type(name) == "reference_id"]
     assert fell_through == [], f"no alias for: {fell_through}"
 
 
