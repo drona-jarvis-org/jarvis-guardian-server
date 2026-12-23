@@ -58,15 +58,23 @@ Blocking it is useless; they will paste it again. So Guardian offers to
 
 ```
 developer types    Refund Ravindra Kulkarni, Aadhaar 3456 7890 9014
-provider receives  Refund <person_name>k3f9mq2x<person_name>, Aadhaar <aadhaar_number>nqh2fffx<aadhaar_number>
-model replies      ... <person_name>k3f9mq2x<person_name>'s Aadhaar <aadhaar_number>nqh2fffx<aadhaar_number> is valid ...
+provider receives  Refund Anjali Deshpande, Aadhaar 6098 5729 3761
+model replies      ... Anjali Deshpande's Aadhaar 6098 5729 3761 is valid ...
 developer reads    ... Ravindra Kulkarni's Aadhaar 3456 7890 9014 is valid ...
 ```
 
-The pseudonym is stable for the life of the pool, so the model can reason
+The replacement comes from that entity's **surrogate bank** — a realistic
+value generated to its own definition, so the substituted Aadhaar passes
+Verhoeff and the text still reads as text. No model and no network is needed
+to produce one, which is why the default mode can do this at all.
+(`JG_ANONYMISATION_STRATEGY=tag` gives `<person_name>k3f9mq2x<person_name>`
+instead if you want the output to look obviously redacted.)
+
+The replacement is stable for the life of the pool, so the model can reason
 about the value, join on it and refer back to it. It just never learns what
 it is. Replies are restored on the way back, including streamed ones — a
 pseudonym split across SSE events is reassembled before it is swapped back.
+Details: **[docs/ANONYMISATION.md](docs/ANONYMISATION.md)**.
 
 **It stops agents fetching from hosts you have not allowed.** Shell commands
 that reach the network — `curl`, `wget`, `git`, and the package managers —
@@ -231,21 +239,28 @@ layers are for. The modes differ in what corroborates that floor.
 
 ### Mode 1 — hybrid, a.k.a. `local` *(default)*
 
-`regex → validators → NER ensemble → precision check`
+`regex → validators → NER ensemble` *(+ an optional precision check)*
 
-Pattern layer and local models vote on every candidate, and a **decision
-model** then re-examines each candidate no independent model read confirmed.
-That adjudicator is local: [`laya`](https://huggingface.co/convaiinnovations/laya)
+Pattern layer and local models vote on every candidate. **Nothing leaves the
+machine and no credentials are needed.** A tool that inspects other people's
+documents should not ship pointed at someone else's API.
+
+A **decision model** can additionally re-examine each candidate no independent
+model read confirmed — [`laya`](https://huggingface.co/convaiinnovations/laya)
 or a zero-shot NLI model on CPU, or [`kev-4b`](https://openrouter.ai/jaredpalmer/kev-4b)
-on a GPU host running its own kev server. **Nothing leaves the machine and no
-credentials are needed.** A tool that inspects other people's documents should
-not ship pointed at someone else's API.
+on a GPU host running its own kev server:
 
-The local adjudicator can raise a candidate's confidence but **not delete it**
-— measured zero-shot, these models reject real PII often enough that letting
-one drop a finding would manufacture false negatives. See
+```bash
+JG_PRECISION_CONTROL=true
+JG_PRECISION_BACKEND=nli      # or laya, kev, llm
+```
+
+It is **off by default**. Measured zero-shot these models reject real PII —
+the NLI model rejected a genuine payment card in a chargeback note — so the
+stage is opt-in, and even switched on it may raise a candidate's confidence
+but **not delete it**. See
 [docs/MODELS.md](docs/MODELS.md#measured-why-a-local-backend-cannot-drop-a-finding)
-for the numbers and how to opt in once you have fine-tuned one.
+for the numbers and how to opt in to downgrades once you have fine-tuned one.
 
 ### Mode 2 — llm-only, a.k.a. `llm`
 
@@ -270,11 +285,11 @@ JG_MODE=regex   # mode 1 stripped to patterns only: no model, no download,
 |---|:--:|:--:|:--:|
 | Patterns + checksums | ● | ● | ● |
 | Local NER ensemble | | ● | |
-| Precision check | | ● local model | ● the LLM |
+| Precision check | | ○ optional, local model | ● the LLM |
 | Independent model read | | | ● |
 | **Leaves the host** | never | never | scanned text → your LLM |
 | Credentials | none | none | provider key or IAM role |
-| Models downloaded | none | spaCy + adjudicator | none |
+| Models downloaded | none | spaCy (+ adjudicator if enabled) | none |
 | Cold start | ~1 s | ~30 s | ~2 s |
 
 In every mode the patterns, validators and written definitions are **yours to
@@ -351,7 +366,7 @@ text → chunk ─┬─ regex layer   patterns + checksum validators
                    ↓
                  vote      layer agreement → high / medium
                    ↓
-          precision control  a decision model (mode 1) or the LLM (mode 2)
+          precision control  OPTIONAL in mode 1, always in mode 2:
                              adjudicates every candidate the llm layer
                              did not confirm
                    ↓
@@ -362,12 +377,15 @@ Findings are corroborated, not asserted. A 16-digit run is a guess; a
 16-digit run that passes Luhn and that two layers agree is a card number is a
 finding.
 
-In mode 1 that last adjudication can raise a candidate's confidence but never
-drop it, so the precision check cannot turn a real finding into a miss —
+In mode 1 that last adjudication is off unless you enable it, and even then it
+can raise a candidate's confidence but never drop it, so the precision check
+cannot turn a real finding into a miss —
 [the measurements behind that rule](docs/MODELS.md#measured-why-a-local-backend-cannot-drop-a-finding).
 
-A separate credential gate (`/api/v1/guardian/*`) classifies API keys, tokens
-and passwords; it does not share this pipeline.
+The credential gate (`/api/v1/guardian/*`) is a **view over this same
+pipeline**: it blocks on findings whose entity category is `secret` — the 14
+shipped credential entities — so adding or editing one changes what the gate
+blocks, with no second detector to keep in step.
 
 ---
 
@@ -435,6 +453,7 @@ Full detail, including what fails open and what fails closed:
 | [GATEWAY.md](docs/GATEWAY.md) | Running without an agent, and its limits |
 | [ENTITIES.md](docs/ENTITIES.md) | All 133 entities, generated from the seed |
 | [MODES.md](docs/MODES.md) | The modes and the confidence model |
+| [ANONYMISATION.md](docs/ANONYMISATION.md) | Surrogate banks, the three strategies, reversibility |
 | [MODELS.md](docs/MODELS.md) | Every model, with Hugging Face links, sizes, CPU/GPU |
 | [COMPLIANCE.md](docs/COMPLIANCE.md) | Regulation mapping, and its limits |
 | [DEPLOYMENT.md](docs/DEPLOYMENT.md) | Docker, GPU, air-gapped, scaling, troubleshooting |

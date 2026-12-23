@@ -3,6 +3,7 @@
   migrate   apply every pending migration
   seed      load the seed CSVs into the entity store (idempotent)
   reseed    overwrite built-in rows from the seed, keeping custom ones
+  banks     fill each entity's surrogate bank with generated values
   export    write the live entity store back out as CSV
   check     report what the current configuration would actually do
 
@@ -30,6 +31,7 @@ _COLUMNS = (
     "slug", "entity_name", "description", "regex_patterns", "validator",
     "context_keywords", "ner_labels", "layers", "llm_validated",
     "label_required", "score", "category", "jurisdictions", "regulations", "risk",
+    "surrogate_bank",
 )
 _BOOL = {"llm_validated", "label_required"}
 
@@ -131,6 +133,55 @@ def cmd_reseed(_: argparse.Namespace) -> None:
              "(custom entities untouched)", len(rows), ins, upd)
 
 
+def cmd_banks(args: argparse.Namespace) -> None:
+    """Generate surrogate values for entities whose bank is empty.
+
+    Idempotent and non-destructive: an entity that already has a bank is left
+    alone unless --force, because a bank is something an operator tunes to
+    their own data and regenerating it silently would discard that.
+
+    The report separates values the entity's OWN detection rule confirmed
+    from values it could not judge. Most rules need surrounding context to
+    fire at all -- a bare three-digit number is not a CVV until the word
+    "CVV" is in front of it -- so for those the only honest statement is that
+    the value was generated to the entity's definition and not machine-checked.
+    """
+    _require_db()
+    from sqlalchemy import text as sql_text
+
+    from app.core.entity_taxonomy import TAXONOMY, reload_taxonomy
+    from app.db.session import session_scope
+    from app.pipeline import surrogates
+
+    wanted = {s.strip() for s in (args.entity or "").split(",") if s.strip()}
+    stmt = sql_text("UPDATE entities SET surrogate_bank = :bank, updated_at = now() "
+                    "WHERE slug = :slug")
+    written, skipped = 0, 0
+    by_how: dict[str, int] = {}
+    with session_scope() as s:
+        for entry in TAXONOMY:
+            if wanted and entry.slug not in wanted:
+                continue
+            if entry.surrogate_bank and not args.force:
+                skipped += 1
+                continue
+            values, how = surrogates.generate(entry, args.count, seed=args.seed)
+            if not values:
+                log.warning("no surrogates could be generated for '%s'", entry.slug)
+                continue
+            by_how[how] = by_how.get(how, 0) + 1
+            s.execute(stmt, {"bank": surrogates.format_bank(values), "slug": entry.slug})
+            written += 1
+    reload_taxonomy()
+    log.info("banks: %d entities filled, %d left alone (already had one)",
+             written, skipped)
+    for how, label in (("value", "confirmed by the entity's own rule"),
+                       ("context", "confirmed with the entity's own context keyword"),
+                       ("unverified", "generated to the definition, NOT machine-checked")):
+        if by_how.get(how):
+            log.info("  %4d  %s", by_how[how], label)
+
+
 def cmd_export(args: argparse.Namespace) -> None:
     _require_db()
     from app.db.session import fetch_entities
@@ -161,6 +212,7 @@ def cmd_check(_: argparse.Namespace) -> None:
     print(f"  ner layer          {settings.ner_layer_enabled}")
     print(f"  llm layer          {settings.llm_layer_enabled}")
     print(f"  precision control  {settings.precision_control_enabled}")
+    print(f"anonymisation        {settings.anonymisation_strategy}")
 
     problems: list[str] = []
     if settings.llm_layer_enabled or settings.precision_control_enabled:
@@ -199,6 +251,13 @@ def main(argv: list[str] | None = None) -> None:
     ex = sub.add_parser("export", help="write the live store out as CSV")
     ex.add_argument("-o", "--out", help="file to write (default: stdout)")
     ex.set_defaults(fn=cmd_export)
+    bk = sub.add_parser("banks", help="fill empty surrogate banks with generated values")
+    bk.add_argument("--count", type=int, default=12, help="values per entity (default 12)")
+    bk.add_argument("--entity", help="comma-separated slugs (default: all)")
+    bk.add_argument("--seed", help="seed for reproducible banks (default: random)")
+    bk.add_argument("--force", action="store_true",
+                    help="regenerate banks that already have values, discarding them")
+    bk.set_defaults(fn=cmd_banks)
     sub.add_parser("check", help="report what this configuration will do").set_defaults(fn=cmd_check)
     args = ap.parse_args(argv)
     args.fn(args)

@@ -173,15 +173,24 @@ def _expand_env(value: Any) -> Any:
 # the text being scanned never leaves the host — the correct posture for a DLP
 # tool, and the only one that needs no credentials to run at all.
 MODES: dict[str, dict[str, bool]] = {
-    # MODE 1 — hybrid: regex + validators + the NER ensemble + a precision
-    # check. Fully offline: the adjudicator is a local decision model (laya,
-    # or the NLI model as fallback), or kev-4b over HTTP on a GPU host.
-    # See app/pipeline/precision/ for which one gets picked.
+    # MODE 1 — hybrid: regex + validators + the NER ensemble, and OPTIONALLY
+    # a precision check.
+    #
+    # The precision check is OFF by default. It is useful but unproven: the
+    # local adjudicators were measured rejecting real PII
+    # (scripts/probe_precision.py), which is why they are confirm-only even
+    # once enabled. A stage that cannot be trusted to delete a finding, and
+    # that costs a model download and latency per candidate, is one the
+    # operator should switch on deliberately:
+    #
+    #   JG_PRECISION_CONTROL=true
+    #   JG_PRECISION_BACKEND=nli | laya | kev | llm
+    #   # and for llm: JG_LLM_PROVIDER=bedrock|litellm plus its credentials
     "local": {
         "regex_layer": True,
         "ner_layer": True,
         "llm_layer": False,
-        "precision_control": True,
+        "precision_control": False,
     },
     # MODE 2 — llm-only: regex + validators + an LLM that both reads each
     # chunk and adjudicates. No NER models are loaded at all, which is the
@@ -208,6 +217,9 @@ DEFAULT_MODE = "local"
 # those names say what the pipeline does rather than where it runs. The config
 # keys stay "local" and "llm" so no existing .env, compose file or deployment
 # breaks on upgrade.
+# How a detected value is replaced. See app/pipeline/anonymisation.py.
+ANONYMISATION_STRATEGIES: tuple[str, ...] = ("tag", "bank", "llm")
+
 MODE_ALIASES: dict[str, str] = {
     "hybrid": "local",
     "llm-only": "llm",
@@ -289,6 +301,29 @@ class Settings:
         self.llm_detection_max_parallel: int = max(1, int(detection.get("llm_batch_parallel", 3)))
 
         self.contextual_anonymisation: bool = bool(raw.get("contextual_anonymisation", False))
+
+        # How a detected value is replaced. See app/pipeline/anonymisation.py.
+        #
+        #   bank  (default)  a realistic value from the entity's surrogate bank
+        #   tag              <type>randomstring<type>
+        #   llm              an LLM invents one; needs a provider
+        #
+        # `contextual_anonymisation` is the older switch and still works:
+        # true selected "something better than a tag", which used to mean the
+        # LLM and now means the bank. It meant the LLM even in mode 1, where
+        # there is no provider, so every call failed and fell back to tags --
+        # the default was effectively a wasted request per chunk.
+        strategy = str(raw.get("anonymisation_strategy", "") or "").strip().lower()
+        if not strategy:
+            strategy = "bank" if self.contextual_anonymisation else "tag"
+        elif strategy not in ANONYMISATION_STRATEGIES:
+            # Loud, like an unknown mode: a typo here would silently change
+            # what every anonymised document looks like.
+            raise ValueError(
+                f"anonymisation_strategy='{strategy}' is not a known strategy. "
+                f"Use one of: {', '.join(ANONYMISATION_STRATEGIES)}"
+            )
+        self.anonymisation_strategy: str = strategy
         self.pool_ttl_seconds: int = int(raw.get("pool_ttl_seconds", 86400))
 
         ensemble = raw.get("ner_ensemble", {}) or {}
@@ -318,17 +353,17 @@ class Settings:
         # mode says it stays put.
         self.precision = PrecisionConfig(**(raw.get("precision", {}) or {}))
 
-        # ── Guardian (credential/secret gate — app/agents/*, /api/v1/guardian/*) ──
-        # Moved here from jarvis_server so no LLM call is made outside this
-        # service. guardian_llm_provider is optional: omit it and the guardian
-        # graphs share llm_provider above.
+        # ── Guardian (credential/secret gate — /api/v1/guardian/*) ─────────
+        # A view over the detection pipeline, selecting findings by entity
+        # category. See app/services/guardian_service.py for what this
+        # replaced and why.
         guardian = raw.get("guardian", {}) or {}
         self.guardian_enabled: bool = bool(guardian.get("enabled", True))
-        self.guardian_ner_scan: bool = bool(guardian.get("ner_scan", True))
-        self.guardian_llm_provider = (
-            LLMProviderConfig(**guardian["llm_provider"])
-            if guardian.get("llm_provider") else None
-        )
+        self.guardian_categories: tuple[str, ...] = tuple(
+            c.strip().lower()
+            for c in (guardian.get("categories") or ["secret"])
+            if str(c).strip()
+        ) or ("secret",)
 
         # ── LLM/SLM trace log (logs/jarvis_guard_server_llm.log) ────────────
         # llm_log_raw writes full prompt/response bodies, which in this service

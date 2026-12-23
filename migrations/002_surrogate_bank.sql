@@ -1,0 +1,21 @@
+-- 002_surrogate_bank.sql — the values an entity is anonymised to.
+--
+-- Anonymisation could either destroy the text (replace every value with
+-- <type>k3f9x1qp<type>) or call an LLM to invent a replacement. The first
+-- makes the document unreadable; the second needs a provider, so the mode
+-- that makes no network call could not anonymise readably at all.
+--
+-- A bank is the third way: per entity, realistic values generated to that
+-- entity's own definition, stored here, and drawn from at substitution time.
+--
+-- It lives in the entity store rather than in the seed CSV for the same
+-- reason the regexes do: an operator edits it at runtime, and the right
+-- surrogate for a column of employee IDs is a question about THEIR data.
+-- Generated values are written here by `python -m app.cli banks`; a seed CSV
+-- may also carry a surrogate_bank column to pin reviewed values in git.
+--
+-- ONE VALUE PER LINE, matching regex_patterns' convention, because a
+-- surrogate may legitimately contain a comma ("Pune 411001, MH") or a space.
+-- A line starting with '#' is ignored, so a value can be parked without
+-- being deleted.
+ALTER TABLE entities ADD COLUMN IF NOT EXISTS surrogate_bank TEXT NOT NULL DEFAULT '';

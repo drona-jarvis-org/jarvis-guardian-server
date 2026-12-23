@@ -169,7 +169,8 @@ def fetch_entities() -> list[dict[str, Any]]:
             rows = conn.execute(text(
                 "SELECT slug, entity_name, description, regex_patterns, validator,"
                 "       context_keywords, ner_labels, layers, llm_validated,"
-                "       label_required, score, category, jurisdictions, regulations, risk"
+                "       label_required, score, category, jurisdictions, regulations, risk,"
+                "       surrogate_bank"
                 "  FROM entities WHERE enabled = TRUE ORDER BY slug"
             )).mappings().all()
         if not rows:

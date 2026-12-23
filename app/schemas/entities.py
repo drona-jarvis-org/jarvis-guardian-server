@@ -15,6 +15,9 @@ class EntitySummary(BaseModel):
     regulations: str
     risk: str
     enabled: bool
+    # One realistic replacement value per line. What this entity is
+    # anonymised to; empty means "generate one on demand".
+    surrogate_bank: str = ""
     is_builtin: bool
     validator: str
     has_regex: bool
@@ -38,6 +41,9 @@ class EntityDetail(BaseModel):
     regulations: str
     risk: str
     enabled: bool
+    # One realistic replacement value per line. What this entity is
+    # anonymised to; empty means "generate one on demand".
+    surrogate_bank: str = ""
     is_builtin: bool
     created_at: datetime
     updated_at: datetime
@@ -62,6 +68,7 @@ class EntityPatch(BaseModel):
     regulations: str | None = None
     risk: str | None = None
     enabled: bool | None = None
+    surrogate_bank: str | None = None
 
 
 class RevisionEntry(BaseModel):

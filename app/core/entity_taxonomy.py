@@ -128,6 +128,18 @@ class TaxonomyEntry:
     aliases: tuple[str, ...] = ()   # other model-label spellings that mean this type
     layers: tuple[str, ...] = ()    # informational, from the CSV
     llm_validated: bool = False     # informational, from the CSV
+    # Classification, from the CSV. `category` is not decoration: the
+    # credential gate selects the entities it blocks on by it, so "which
+    # entities count as a secret" is answerable by editing the entity store
+    # rather than by editing a second detector.
+    category: str = "pii"
+    risk: str = "medium"
+    # The realistic fake values this entity is anonymised to, newest-wins from
+    # the entity store. Empty means "generate one on demand" -- see
+    # app/pipeline/surrogates.py. An operator edits this like any other
+    # column, because the right surrogate for a column of employee IDs is a
+    # question about their data, not about ours.
+    surrogate_bank: tuple[str, ...] = ()
 
 
 # ── Verhoeff-or-label special case ───────────────────────────────────────────
@@ -335,6 +347,13 @@ def _load(rows: list[tuple[str, int, dict]]) -> list[TaxonomyEntry]:
                 aliases=_multi(row.get("ner_labels", ""), split_whitespace=False),
                 layers=_multi(row.get("layers", ""), split_whitespace=False),
                 llm_validated=(row.get("llm_validated") or "").strip().lower() in _TRUE,
+                category=(row.get("category") or "pii").strip().lower() or "pii",
+                risk=(row.get("risk") or "medium").strip().lower() or "medium",
+                surrogate_bank=tuple(
+                    line.strip()
+                    for line in (row.get("surrogate_bank") or "").splitlines()
+                    if line.strip() and not line.strip().startswith("#")
+                ),
             ))
 
     if not entries:

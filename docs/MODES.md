@@ -52,15 +52,25 @@ anyone has chosen that. It is also the only mode that needs no credentials,
 so `docker compose up` gives a working scanner immediately.
 
 Catches every entity with a pattern, plus names, addresses, organisations and
-dates through the NER layer. A **precision check** then re-examines every
-candidate the NER and pattern layers found without independent corroboration,
-using a local decision model — laya or a zero-shot NLI model on CPU, kev-4b on
-a GPU host. Before 2.3.0 this stage needed a chat LLM, so mode 1 skipped it.
+dates through the NER layer.
 
-That adjudicator may raise a candidate's confidence but not drop it: measured
-zero-shot these models reject real PII often enough that letting one delete a
-finding would manufacture false negatives. The numbers, and how to opt in once
-you have fine-tuned one on your own labels, are in
+An optional **precision check** can then re-examine every candidate the NER
+and pattern layers found without independent corroboration, using a local
+decision model — laya or a zero-shot NLI model on CPU, kev-4b on a GPU host.
+Before 2.3.0 this stage needed a chat LLM, so mode 1 could not run it at all.
+
+It is **off by default**, because measured zero-shot these models reject real
+PII — the NLI model rejected a genuine payment card in a chargeback note. Turn
+it on deliberately:
+
+```bash
+JG_PRECISION_CONTROL=true
+JG_PRECISION_BACKEND=nli        # or laya, kev, llm
+```
+
+Even on, a local adjudicator may raise a candidate's confidence but not drop
+it. The numbers, and how to opt in to downgrades once you have fine-tuned one
+on your own labels, are in
 [MODELS.md](MODELS.md#measured-why-a-local-backend-cannot-drop-a-finding).
 
 What mode 1 is weaker at is meaning — a diagnosis written in prose, a salary
@@ -132,8 +142,8 @@ to precision control where that is enabled. The rules are in `config.yml`
 under `confidence_rules` and the reasoning is in `app/pipeline/voting.py`.
 
 In `local` mode there is no LLM vote, so the ceiling is what regex and NER can
-agree on plus whatever the precision check confirms — which is exactly why a
-checksum matters. `payment_card` found by regex *and* passing Luhn is far
+agree on, plus whatever the precision check confirms where it is switched on —
+which is exactly why a checksum matters. `payment_card` found by regex *and* passing Luhn is far
 stronger evidence than a 16-digit run.
 
 ---
@@ -143,7 +153,7 @@ stronger evidence than a 16-digit run.
 A mode is a default, not a cage. Any single layer can be forced:
 
 ```bash
-JG_MODE=local JG_PRECISION_CONTROL=false  # mode 1 without the precision check
+JG_MODE=local JG_PRECISION_CONTROL=true   # mode 1 WITH the precision check
 JG_MODE=local JG_PRECISION_BACKEND=llm    # local detection, LLM adjudication
 JG_MODE=llm   JG_NER_LAYER=true           # mode 2 plus the local NER ensemble
 ```

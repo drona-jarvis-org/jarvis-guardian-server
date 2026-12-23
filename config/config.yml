@@ -201,38 +201,36 @@ llm_provider:
   reasoning_effort: ""
 
 # ── Anonymisation ────────────────────────────────────────────────────────────
+# tag  -> <type>randomstring<type>, unreadable but unmistakable
+# bank -> a realistic value from the entity's surrogate bank; no model, no
+#         network, so every mode can use it. Fill the banks with
+#         `python -m app.cli banks`.
+# llm  -> an LLM invents a replacement; needs a provider, so mode 1 cannot.
+# Left empty on purpose so the older contextual_anonymisation switch below
+# still decides: empty + contextual=true -> bank, empty + false -> tag. Set
+# this and it wins outright.
+anonymisation_strategy: ${JG_ANONYMISATION_STRATEGY:-}
 contextual_anonymisation: ${JG_CONTEXTUAL_ANONYMISATION:-true}
 pool_ttl_seconds: ${JG_POOL_TTL_SECONDS:-86400}
 
 # ── Guardian: credential/secret gate (/api/v1/guardian/{scan,extract,mask}) ──
-# The LangGraph agents moved here from jarvis_server so that service makes no
-# LLM calls of its own. These endpoints classify CREDENTIAL material (API keys,
-# tokens, passwords) — a separate detection pipeline from the PII/PCI entity
-# layers above; every entity-scan/PII-scan API (entities/scan, sensitivity/
-# scan, scan-mask, mask, anonymise, deanonymise) shares the layered pipeline,
-# and Guardian's credential gate never touches it.
+# A VIEW over the pipeline above, not a second detector. The gate runs the
+# same layers everything else runs and blocks on findings whose entity
+# category is listed here. The shipped taxonomy classifies 14 entities as
+# `secret` — passwords, API keys, AWS/Azure/GCP keys, JWTs, private keys,
+# connection strings — so "what counts as a credential" is edited in the
+# entity store, where it is audited, rather than in a detector of its own.
+#
+# It used to have its own regex bank, its own prompt and its own LangGraph.
+# Those could not see the `secret` entities at all, its entity pass blocked
+# on ANY finding (a bare person's name tripped the CREDENTIAL gate), and that
+# pass defaulted to OFF — so in mode 1, where there is no LLM verdict either,
+# the gate returned "backend_unreachable" instead of a verdict.
 guardian:
   enabled: true
-  # ner_scan: run the PII entity pipeline as a second signal inside the
-  # detection graph. In jarvis_server this node was a TinyLM placeholder; here
-  # the real layered pipeline backs it.
-  #
-  # Default false because jarvis_server's /api/v1/guardian/inspect now runs the
-  # credential chain and the PII chain concurrently — so the entity pass would
-  # run twice over the same text, once here and once as the PII chain itself.
-  # That doubled the guardian scan's latency (two sequential LLM calls) and,
-  # with both chains contending for the same LLM, pushed it past
-  # JARVIS_GUARD_SERVER_TIMEOUT and produced a timed-out credential verdict.
-  # Set true only if you call /guardian/scan on its own, without /inspect.
-  ner_scan: false
-  # Optional: give guardian its own provider. Omit to share llm_provider above.
-  # llm_provider:
-  #   provider: litellm
-  #   model: "gpt-oss-20b"
-  #   url: "https://your-llm-gateway.example.com"
-  #   timeout_s: 60
-  #   max_tokens: 4096
-  #   reasoning_effort: low
+  # Entity categories that count as credential material. One of:
+  # secret, pci, financial, phi, pii, technical, legal, business.
+  categories: ["secret"]
 
 # ── LLM / SLM trace log ──────────────────────────────────────────────────────
 # Writes every LLM (litellm/ollama/bedrock) and SLM (GLiNER, token-classification,

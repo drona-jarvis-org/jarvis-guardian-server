@@ -4,6 +4,97 @@ All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0] — 2026-12-23
+
+One pipeline. The credential gate was a second detector with its own regexes,
+its own prompt and its own graphs; anonymisation could only produce tags or
+call an LLM that mode 1 does not have. Both now run on the pipeline everything
+else runs on, and anonymisation gets realistic replacements that need no model.
+
+### Added
+
+- **Surrogate banks.** Each entity carries a bank of realistic fake values it
+  is anonymised to (`surrogate_bank`, new column, migration `002`), editable
+  in the entity editor and audited like any other definition change. A new
+  `bank` strategy draws from it: no model, no network, so **mode 1 can
+  anonymise readably for the first time**.
+- `app/pipeline/surrogates.py` generates values to each entity's own
+  definition — named generators apply the declared checksum (a generated card
+  passes Luhn, an Aadhaar passes Verhoeff, an IBAN passes mod-97), family
+  generators cover names/addresses/emails from curated vocabularies in the
+  reserved `.example` namespaces, and the long tail is built from the value
+  shape read out of the entity's own pattern.
+- `python -m app.cli banks` fills every empty bank. Idempotent; `--force`,
+  `--count`, `--entity`, `--seed`. Its report separates values the entity's
+  own rule confirmed from values it could not judge, rather than rounding the
+  two together.
+- `anonymisation_strategy` (`JG_ANONYMISATION_STRATEGY`): `bank` (default),
+  `tag`, `llm`. An unknown value is refused at startup, like an unknown mode.
+- `guardian.categories` — which entity categories the credential gate blocks
+  on, default `["secret"]`.
+- `category` and `risk` on `TaxonomyEntry`; `docs/ANONYMISATION.md`.
+- 45 tests (`test_surrogate_banks.py`, rewritten `test_guardian.py`).
+
+### Changed
+
+- **The precision check is now OFF by default in mode 1.** It shipped on in
+  2.3.0. The local adjudicators were measured rejecting real PII, which is
+  why they are confirm-only; a stage that cannot be trusted to delete a
+  finding, and that costs a model download and latency per candidate, should
+  be switched on deliberately. `JG_PRECISION_CONTROL=true` enables it,
+  `JG_PRECISION_BACKEND` picks the adjudicator. Mode 2 is unchanged.
+- **The credential gate is a view over the detection pipeline.** It selects
+  findings by entity category instead of running rules of its own, so the 14
+  shipped `secret` entities — passwords, API keys, AWS/Azure/GCP keys, JWTs,
+  private keys, connection strings — now define what it blocks, and editing
+  one changes the gate.
+- `/guardian/mask` uses the configured anonymisation strategy, so a
+  bank-backed install gets realistic replacements there too. It never offers
+  the `llm` strategy: the gate runs on content already judged to hold
+  credentials, and sending that to a provider to mask it would mail the
+  secret off the host.
+- `/guardian/extract` reports the spans the pipeline matched instead of
+  parsing literals back out of an LLM's prose. Its `reason` argument is
+  accepted and ignored.
+- `contextual_anonymisation: true` now selects `bank` rather than `llm`.
+- `/health` reports `anonymisation_strategy` and `guardian_categories`.
+
+### Fixed
+
+- **The credential gate did not work in the default mode.** Its entity pass
+  (`guardian.ner_scan`) defaulted to `false`, and mode 1 has no LLM verdict,
+  so `/guardian/scan` returned `backend_unreachable` rather than a verdict.
+- **It blocked on any entity at all** when that pass was enabled — a document
+  containing nothing but a person's name tripped the *credential* gate.
+- **Anonymisation's default could not succeed in mode 1.**
+  `contextual_anonymisation` defaulted to `true`, so every chunk spent an LLM
+  call that had no provider to reach and silently fell back to tags.
+- `precheck_hit` was computed by the gate's detection graph and never read by
+  its decision node, contradicting the module's own docstring. Gone with the
+  graph.
+
+### Removed
+
+- `app/agents/` (detection, masking and extraction graphs, chains, state),
+  `app/core/guardian_prompts.py`, `app/pipeline/masking_regex.py` — the
+  duplicate detector the gate used to be. The capability is unchanged; it is
+  served by the shared pipeline. Settings `guardian.ner_scan` and
+  `guardian.llm_provider` went with it.
+
+### Security
+
+- A bank surrogate is built to be indistinguishable from the real thing, so
+  **an anonymised document still scans as containing that entity type**. That
+  is what keeps the text usable and lets masking be verified by re-scanning,
+  but it means a clean re-scan is not evidence that anonymisation ran — check
+  the mapping `/anonymise` returns. Documented in `docs/ANONYMISATION.md`.
+- Bank selection refuses any surrogate that is already used, equals another
+  original value, or already occurs in the text; each would make
+  de-anonymisation ambiguous and corrupt the document. Exhausting a bank
+  generates fresh values rather than reusing one.
+- Generated emails and URLs use the RFC 2606 reserved namespaces, so a
+  surrogate address cannot reach a real mailbox.
+
 ## [2.3.0] — 2026-12-23
 
 Mode 1 gets the precision check it never had. The stage existed, but only a

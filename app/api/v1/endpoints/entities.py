@@ -35,7 +35,7 @@ _EDITABLE = {
     "entity_name", "description", "regex_patterns", "validator",
     "context_keywords", "ner_labels", "layers", "llm_validated",
     "label_required", "score", "category", "jurisdictions", "regulations",
-    "risk", "enabled",
+    "risk", "enabled", "surrogate_bank",
 }
 
 _VALID_CATEGORY = {"pii", "phi", "pci", "secret", "financial", "legal",

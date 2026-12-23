@@ -41,7 +41,7 @@ def create_app() -> FastAPI:
         # Keep this in step with the control plane's app_version. It is what
         # /openapi.json advertises, so a client generated against this engine
         # was being told it had pinned 0.1.0 of a 2.x service.
-        version="2.3.0",
+        version="2.4.0",
         lifespan=lifespan,
     )
     app.include_router(api_router)
@@ -147,8 +147,8 @@ def create_app() -> FastAPI:
                 "precision_control": settings.precision_control_enabled,
             },
             "guardian_enabled": settings.guardian_enabled,
-            "guardian_ner_scan": settings.guardian_ner_scan,
-            "contextual_anonymisation": settings.contextual_anonymisation,
+            "guardian_categories": list(settings.guardian_categories),
+            "anonymisation_strategy": settings.anonymisation_strategy,
             "llm_provider": settings.llm_provider.provider,
             "ensemble_models": [
                 {"id": m.id, "name": m.name, "type": m.type, "enabled": m.enabled}

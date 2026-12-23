@@ -1,16 +1,32 @@
 """
-Anonymisation — two interchangeable strategies behind one call site.
+Anonymisation — three interchangeable strategies behind one call site.
 
-contextual_anonymisation=false (default): tag-based. Every entity becomes
-    <type>randomstring<type> — fast, deterministic, no LLM call.
+tag      Every entity becomes <type>randomstring<type>. Fast, deterministic,
+         no network. It also destroys the document: anything downstream that
+         reads shape rather than words -- a model, a diff, a human -- is no
+         longer looking at the same text.
 
-contextual_anonymisation=true: LLM invents a format-preserving, contextually
-    plausible replacement per entity (see prompts.ANONYMIZE_SYSTEM_PROMPT).
-    The LLM only proposes values; substitution itself is always a
-    deterministic string replace here, never an LLM rewrite of the whole
-    text — that is what makes verify()/de-anonymisation possible at all.
+bank     Every entity becomes a realistic value drawn from that entity's
+         surrogate bank (app/pipeline/surrogates.py). No model and no
+         network, so mode 1 can use it, and the result still reads as a
+         document.
 
-De-anonymisation is the same in both modes: reverse the pool's mapping.
+llm      An LLM invents a replacement per entity (prompts.ANONYMIZE_SYSTEM_
+         PROMPT). Needs a provider, so it is unavailable in mode 1.
+
+In every strategy the LLM only ever PROPOSES values: substitution itself is a
+deterministic string replace here, never an LLM rewrite of the whole text.
+That is what makes verify() and de-anonymisation possible at all.
+
+De-anonymisation is the same in all three: reverse the pool's mapping.
+
+A NOTE ON WHAT A BANK COSTS. A tag is obviously not real. A bank surrogate is
+built to be indistinguishable from the real thing, so an anonymised document
+still scans as containing that entity type -- a masked card number is still a
+well-formed card number. That is the point (it is what keeps the text usable,
+and what lets masking be verified by re-scanning), but it means "the scan came
+back clean" is not how you check that bank anonymisation ran. Check the
+mapping, which /anonymise returns.
 """
 from __future__ import annotations
 
@@ -38,6 +54,89 @@ def tag_anonymise(entities: list[dict], fixed: dict[str, str]) -> dict[str, str]
         if e["value"] in mapping:
             continue
         mapping[e["value"]] = f"<{e['type']}>{random_string()}<{e['type']}>"
+    return mapping
+
+
+def _tag_for(entity_type: str) -> str:
+    return f"<{entity_type}>{random_string()}<{entity_type}>"
+
+
+def bank_anonymise(chunk: str, entities: list[dict], fixed: dict[str, str]) -> dict[str, str]:
+    """Same shape as tag_anonymise, but replacements are realistic values
+    drawn from each entity's surrogate bank.
+
+    Three things disqualify a candidate surrogate, and all three are
+    de-anonymisation bugs rather than taste:
+
+      * it is already used in this mapping -- two originals sharing one
+        replacement cannot be told apart on the way back;
+      * it equals one of the ORIGINAL values in this text -- restoring it
+        would overwrite a real value that was never anonymised;
+      * it already occurs in the chunk -- de-anonymisation replaces every
+        occurrence, so it would corrupt text that was never a finding.
+
+    A bank is finite, and a document can hold more distinct values of a type
+    than the bank has entries. Running out falls through to generating fresh
+    values for that entity, and only then to a tag -- never to reusing one.
+    """
+    from app.core.entity_taxonomy import TAXONOMY_BY_SLUG
+    from app.pipeline import surrogates
+
+    mapping = dict(fixed)
+    todo = [e for e in entities if e["value"] not in mapping]
+    if not todo:
+        return mapping
+
+    originals = {e["value"] for e in entities}
+    taken = set(mapping.values())
+    pools: dict[str, list[str]] = {}
+    exhausted: set[str] = set()
+
+    def _pool(entity_type: str) -> list[str]:
+        if entity_type not in pools:
+            entry = TAXONOMY_BY_SLUG.get(entity_type)
+            values = list(entry.surrogate_bank) if entry else []
+            if not values and entry is not None:
+                # No stored bank yet -- a fresh install, or an entity added
+                # since the last `python -m app.cli banks`. Generate rather
+                # than silently degrading this entity to tags.
+                values, _how = surrogates.generate(entry, surrogates.DEFAULT_BANK_SIZE)
+            random.shuffle(values)
+            pools[entity_type] = values
+        return pools[entity_type]
+
+    def _usable(value: str) -> bool:
+        return bool(value) and value not in taken and value not in originals \
+            and value not in chunk
+
+    for e in todo:
+        entity_type = e["type"]
+        chosen = ""
+        pool = _pool(entity_type)
+        while pool:
+            candidate = pool.pop()
+            if _usable(candidate):
+                chosen = candidate
+                break
+        if not chosen:
+            entry = TAXONOMY_BY_SLUG.get(entity_type)
+            if entry is not None:
+                extra, _how = surrogates.generate(entry, 8)
+                for candidate in extra:
+                    if _usable(candidate):
+                        chosen = candidate
+                        break
+            if not chosen and entity_type not in exhausted:
+                exhausted.add(entity_type)
+                pipeline_log.info(
+                    "bank_anonymise: no usable surrogate left for '%s' — "
+                    "falling back to tags for it. Widen its bank with "
+                    "`python -m app.cli banks --entity %s --count N`.",
+                    entity_type, entity_type)
+        if not chosen:
+            chosen = _tag_for(entity_type)
+        mapping[e["value"]] = chosen
+        taken.add(chosen)
     return mapping
 
 
@@ -73,7 +172,7 @@ def contextual_anonymise(chunk: str, entities: list[dict], fixed: dict[str, str]
     for e in todo:
         anon = str(proposed.get(e["value"], "")).strip()
         if not anon or anon == e["value"] or anon in taken or any(anon == o["value"] for o in entities):
-            anon = f"<{e['type']}>{random_string()}<{e['type']}>"  # degenerate proposal -> tag fallback
+            anon = _tag_for(e["type"])          # degenerate proposal -> tag fallback
         mapping[e["value"]] = anon
         taken.add(anon)
     return mapping

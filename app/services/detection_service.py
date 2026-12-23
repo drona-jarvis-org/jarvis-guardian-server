@@ -47,8 +47,11 @@ def anonymise_text(text: str, pool_key: str, entities: list[dict] | None = None)
     fixed = pool_store.get_fixed(pool_key, values)
     types = {e["value"]: e["type"] for e in entities}
 
-    if settings.contextual_anonymisation:
+    strategy = settings.anonymisation_strategy
+    if strategy == "llm":
         mapping = anonymisation.contextual_anonymise(text, entities, fixed)
+    elif strategy == "bank":
+        mapping = anonymisation.bank_anonymise(text, entities, fixed)
     else:
         mapping = anonymisation.tag_anonymise(entities, fixed)
 

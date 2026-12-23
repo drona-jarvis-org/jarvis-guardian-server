@@ -138,6 +138,13 @@ A mapping says this entity is the kind of data that regulation governs. It is a 
 
 ## Secrets and credentials
 
+These are also what the **credential gate** (`/api/v1/guardian/*`) blocks on.
+It does not have detection rules of its own: it runs the same pipeline as
+everything else and selects findings whose `category` is listed in
+`guardian.categories` (default `secret`). So adding an entity here, or
+changing one, changes what the gate blocks — and `guardian: {categories:
+[secret, pci]}` widens it to payment card data without touching any code.
+
 | Entity | Slug | Jurisdiction | Regulations | Risk | Detection |
 |---|---|---|---|---|---|
 | Account Password | `account_password` | GLOBAL | — | critical | regex, NER, LLM |
@@ -227,3 +234,23 @@ Two things routinely surprise people:
 - **`(?P<value>…)` marks the part to extract** when a pattern also matches a label, so `account no 50100294837162` reports the digits and not the label. Only one alternative in a pattern may define it — a duplicate group name does not compile.
 
 Set `label_required` for any shape that is not evidence on its own — a bare run of digits, a 3-4 digit code — or it will match every invoice number in the document.
+
+### `surrogate_bank` — what this entity is anonymised to
+
+One realistic replacement value per line; `#` comments a line out. This is
+what [bank anonymisation](ANONYMISATION.md) draws from, and leaving it empty
+is fine — a value is generated on demand from the entity's own definition.
+
+Fill every empty bank at once:
+
+```bash
+docker compose exec api python -m app.cli banks
+```
+
+It never overwrites a bank that already has values (use `--force` if you mean
+to), because a bank is something you tune to your own data.
+
+Edit it for anything where the generated values are not right for you — an
+employee ID whose real prefix is `EMP-` rather than a generic shape, or a
+jurisdiction whose addresses should look local. The edit is audited like any
+other change to a definition.
