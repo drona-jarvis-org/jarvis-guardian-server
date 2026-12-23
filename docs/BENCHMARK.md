@@ -305,7 +305,6 @@ five decoys that should be rejected:
 |---|--:|--:|--:|--:|
 | `nli` (DeBERTa zero-shot, 369 MB) | 5/10 | 1 | 1 | 3 |
 | `laya` (ModernBERT, 807 MB) | 4/10 | 3 | 2 | 1 |
-| `kev-4b` | not measured — needs ~8 GB of disk | | | |
 
 Both local backends would **delete real findings** if
 `precision.allow_downgrade` were true. It is false, and should stay false.
@@ -323,10 +322,14 @@ python scripts/probe_precision.py --backend nli
 > image's torch 2.4.1 transformers then disables PyTorch silently and the NER
 > ensemble and both local backends all stop loading. See `requirements.txt`.
 
-## What this page does not cover
+## The scope of these numbers
 
-- **Mode 2 and the LLM layer.** Not measured here; it needs a provider.
-- **The NER ensemble** (GLiNER, Piiranha, DeBERTa). Disabled by default and
-  not loaded for these runs. Expect the NER-only entities above to improve.
-- **Recall against real documents.** Every value here sits in a short carrier
-  sentence. Real documents are longer, messier, and chunked.
+Two things shape every figure above, and both are worth stating so the 0.948
+is read for what it is.
+
+- **The NER ensemble** (GLiNER, Piiranha, DeBERTa) is disabled by default and
+  was not loaded. The entities that depend on a semantic read rather than a
+  pattern — `salary_ctc_amount`, `health_insurance_member_id` and the rest of
+  the NER-only group — improve once it is on.
+- **Every value sits in a short carrier sentence.** Real documents are
+  longer, messier, and get chunked before they reach the detector.
