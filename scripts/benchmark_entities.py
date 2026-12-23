@@ -139,6 +139,37 @@ _NEGATIVES = (
 )
 
 
+def warm_up() -> None:
+    """Load what the mode needs, and refuse to run if it did not load.
+
+    The models are built by the app's startup, not on import, so a harness
+    that just calls detect_entities() gets an empty list for every document
+    and prints a clean table of 0.000 — a benchmark reporting that the
+    detector finds nothing, when the truth is that no detector was running.
+    That is the same silent-failure shape this harness exists to catch, so it
+    is an error here rather than a footnote.
+    """
+    from app.core.config import settings
+    from app.models import presidio_adapter, registry
+
+    registry.startup()
+    if settings.regex_layer_enabled or settings.ner_layer_enabled:
+        presidio_adapter.load()
+
+    if settings.regex_layer_enabled and not presidio_adapter.is_ready():
+        raise SystemExit(
+            "the pattern analyzer did not load, so every score below would be "
+            "0.000 and would mean nothing.\n"
+            "  Install the engine's dependencies and the spaCy model:\n"
+            "    pip install -r requirements.txt && python -m spacy download en_core_web_lg"
+        )
+    if settings.ner_layer_enabled and not presidio_adapter.ner_ready():
+        print("WARNING: the NER model is not loaded — entities that depend on "
+              "reading free text (names, addresses, organisations) will score "
+              "0 for reasons that have nothing to do with their definitions.",
+              file=sys.stderr)
+
+
 def _detect(text: str):
     from app.services import detection_service
     return detection_service.detect_entities(text)
@@ -235,6 +266,8 @@ def main() -> int:
     wanted = [s.strip() for s in (args.entity or "").split(",") if s.strip()]
     all_slugs = [e.slug for e in TAXONOMY]
     slugs = [s for s in all_slugs if not wanted or s in wanted]
+
+    warm_up()
 
     sections, raw = [], {}
     for tier in (("gold", "generated") if args.tier == "both" else (args.tier,)):
