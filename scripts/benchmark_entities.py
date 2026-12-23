@@ -180,8 +180,8 @@ def run_tier(slugs: list[str], values_for, count: int, verbose: bool) -> tuple[d
     meta: dict[str, dict] = {}
     t0 = time.time()
     for n, slug in enumerate(slugs, 1):
-        values, independent = values_for(slug, count)
-        meta[slug] = {"independent": independent, "n": len(values)}
+        values, independent, how = values_for(slug, count)
+        meta[slug] = {"independent": independent, "n": len(values), "how": how}
         if not values:
             continue
         for doc, planted in _documents(slug, values):
@@ -231,6 +231,17 @@ def report(per: dict[str, Counts], meta: dict, neg_fp: int, tier: str, elapsed: 
     scored = [c for c in per.values() if c.f1 is not None and (c.tp + c.fn)]
     macro_f = sum(c.f1 for c in scored) / len(scored) if scored else None
 
+    # In the generated tier a value can be one the entity's own rule has
+    # never accepted (surrogates.generate reports this as `how`). Those score
+    # zero recall for a reason that is about the GENERATOR, not the detector,
+    # and averaging them in states something the run did not measure.
+    checked = [c for s, c in per.items()
+               if meta.get(s, {}).get("how") in ("value", "context", "hand-written")
+               and (c.tp + c.fn)]
+    c_tp = sum(c.tp for c in checked)
+    c_fn = sum(c.fn for c in checked)
+    c_r = c_tp / (c_tp + c_fn) if (c_tp + c_fn) else None
+
     L = [f"### Tier: {tier}", ""]
     L.append(f"mode `{settings.mode}` · regex={settings.regex_layer_enabled} "
              f"ner={settings.ner_layer_enabled} llm={settings.llm_layer_enabled} "
@@ -239,15 +250,22 @@ def report(per: dict[str, Counts], meta: dict, neg_fp: int, tier: str, elapsed: 
     L.append(f"- micro precision **{_fmt(micro_p)}** · recall **{_fmt(micro_r)}** · F1 **{_fmt(micro_f)}**")
     L.append(f"- macro F1 **{_fmt(macro_f)}** over {len(scored)} entities")
     L.append(f"- {fp} false positive(s) in total, of which {neg_fp} in the negative documents")
+    if tier != "gold":
+        L.append(f"- recall over the {len(checked)} entities whose planted value the "
+                 f"entity's own rule accepts: **{_fmt(c_r)}**. The rest of the "
+                 "recall figure above is the surrogate generator failing to "
+                 "build a conforming value, not the detector failing to see one.")
     L.append("")
-    L.append("| Entity | n | independent | TP | FN | FP | P | R | F1 | confused with |")
-    L.append("|---|--:|:--:|--:|--:|--:|--:|--:|--:|---|")
+    L.append("| Entity | n | independent | value | TP | FN | FP | P | R | F1 | confused with |")
+    L.append("|---|--:|:--:|:--:|--:|--:|--:|--:|--:|--:|---|")
     for slug, c in rows:
         m = meta.get(slug, {})
         conf = ", ".join(f"{k}×{v}" for k, v in sorted(c.confusions.items(),
                                                        key=lambda kv: -kv[1])[:3]) or "—"
         ind = {True: "yes", False: "no"}.get(m.get("independent"), "—")
-        L.append(f"| `{slug}` | {m.get('n', 0)} | {ind} | {c.tp} | {c.fn} | {c.fp} | "
+        how = {"value": "accepted", "context": "in context",
+               "unverified": "UNCHECKED", "hand-written": "by hand"}.get(m.get("how"), "—")
+        L.append(f"| `{slug}` | {m.get('n', 0)} | {ind} | {how} | {c.tp} | {c.fn} | {c.fp} | "
                  f"{_fmt(c.precision)} | {_fmt(c.recall)} | {_fmt(c.f1)} | {conf} |")
     return "\n".join(L)
 
@@ -282,7 +300,7 @@ def main() -> int:
                 continue
 
             def values_for(slug, count, _g=GOLD):
-                return _g[slug][:count], True
+                return _g[slug][:count], True, "hand-written"
             use = gold_slugs
         else:
             def values_for(slug, count):
@@ -290,7 +308,7 @@ def main() -> int:
                 values, how = surrogates.generate(entry, count, seed="bench")
                 # "independent" means the value was NOT built by reading the
                 # pattern that is about to judge it.
-                return values, bool(surrogates.has_named_generator(entry))
+                return values, bool(surrogates.has_named_generator(entry)), how
             use = slugs
 
         if not args.quiet:
@@ -301,6 +319,7 @@ def main() -> int:
         sections.append(report(per, meta, neg, tier, time.time() - t0))
         raw[tier] = {s: {"tp": c.tp, "fn": c.fn, "fp": c.fp,
                          "confusions": c.confusions,
+                         "how": meta.get(s, {}).get("how"),
                          "independent": meta.get(s, {}).get("independent")}
                      for s, c in per.items()}
 
