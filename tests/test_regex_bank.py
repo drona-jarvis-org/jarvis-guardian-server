@@ -1,5 +1,7 @@
 import pytest
 
+from app.core.entity_taxonomy import TAXONOMY
+from app.pipeline import regex_bank
 from app.pipeline.regex_bank import REGEX_BANK, matches
 
 
@@ -104,3 +106,56 @@ def test_masked_card_is_still_accepted_on_shape():
     but it is still a card number, and it is what appears in statements."""
     _require("payment_card")
     assert matches("payment_card", "4111 **** **** 1111")
+
+
+# ── Checksummed entities must actually be able to fire ───────────────────────
+#
+# Four of the eight entities carrying a checksum could not produce a single
+# detection, for two separate reasons, and both failed silently: no log, no
+# exception, just an entity that was always absent. These lock both shut.
+
+_CHECKSUM_GOLD = {
+    # (valid value, the same value with its check digit broken)
+    "aadhaar_number": ("621874998311", "621874998312"),
+    "payment_card": ("4111111111111111", "4111111111111112"),
+    "iban": ("GB82WEST12345698765432", "GB82WEST12345698765433"),
+    "saudi_iban": ("SA0380000000608010167519", "SA0380000000608010167518"),
+    # Label-prefixed: a bare run of these digits is not evidence on its own,
+    # so the pattern matches the label too -- and the checksum used to be
+    # handed the label along with it.
+    "bank_routing_code": ("ABA routing number 021000021",
+                          "ABA routing number 021000022"),
+    "national_provider_identifier_npi": ("NPI: 1234567893", "NPI: 1234567890"),
+    # 10-digit Luhn. `luhn` was hardcoded to the card validator, which
+    # requires 13-19 digits, so these could never validate.
+    "saudi_national_id": ("1948219934", "1948219935"),
+    "saudi_iqama_number": ("2786579751", "2786579752"),
+}
+
+
+@pytest.mark.parametrize("slug", sorted(_CHECKSUM_GOLD))
+def test_a_checksummed_entity_accepts_a_valid_value(slug):
+    good, _ = _CHECKSUM_GOLD[slug]
+    assert regex_bank.matches(slug, good), (
+        f"{slug} rejects a value with a correct checksum — it cannot detect anything"
+    )
+
+
+@pytest.mark.parametrize("slug", sorted(_CHECKSUM_GOLD))
+def test_a_checksummed_entity_rejects_a_broken_check_digit(slug):
+    _, bad = _CHECKSUM_GOLD[slug]
+    assert not regex_bank.matches(slug, bad)
+
+
+def test_every_checksummed_entity_is_covered_above():
+    """So a new checksummed entity cannot be added without a gold value."""
+    declared = {e.slug for e in TAXONOMY if e.pattern and e.pattern.validator}
+    assert declared == set(_CHECKSUM_GOLD), (
+        f"missing gold values for {declared - set(_CHECKSUM_GOLD)}"
+    )
+
+
+def test_a_masked_card_is_still_a_card():
+    """Most of its digits are gone, so it cannot be checksummed — but a masked
+    PAN is exactly what turns up in statements and support tickets."""
+    assert regex_bank.matches("payment_card", "4111 **** **** 1111")

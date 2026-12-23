@@ -289,7 +289,7 @@ payment_card,Card Number (Primary Account Number),"13 to 19 digit payment card n
 \b35(?:2[89]|[3-8][0-9])[ -]?[0-9]{4}[ -]?[0-9]{4}[ -]?[0-9]{4}\b
 \b3(?:0[0-5]|[68][0-9])[0-9][ -]?[0-9]{6}[ -]?[0-9]{4}\b
 \b[0-9]{4,6}[*Xx•]{4,9}[0-9]{4}\b
-(?:[*Xx•]{4}[ -]){1,3}[0-9]{4}\b",luhn,primary account number,"card number (primary account number)
+(?:[*Xx•]{4}[ -]){1,3}[0-9]{4}\b",luhn_card,primary account number,"card number (primary account number)
 primary account number",all,TRUE,FALSE,0.85,pci,GLOBAL,"PCI-DSS,GDPR,CCPA,DPDPA,PDPL",critical
 payment_method,Payment Method,"the stated means by which a corporate payment is made or received - wire transfer, ACH, SEPA, cheque, corporate card, letter of credit, direct debit, or a named payment rail Example. Input: ""Payment method: wire transfer, settled via SWIFT MT103"" Matches Payment Method. - discloses the payment channel and, with a bank account or card, enables payment redirection fraud; found in vendor master records, payment terms, and remittance instructions; a general mention of paying for something is NOT a Payment Method.","(?i:\bpayment\s+(?:method|mode|terms|instruction)s?\b\s*[:=-])
 (?i:\b(?:wire\s+transfer|ach\s+(?:transfer|debit|credit)|sepa\s+(?:credit\s+)?transfer|letter\s+of\s+credit|direct\s+debit|mt103)\b)",,,payment method,all,TRUE,FALSE,0.85,financial,GLOBAL,,medium

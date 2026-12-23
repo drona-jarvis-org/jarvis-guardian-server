@@ -131,11 +131,18 @@ def npi_ok(digits: str) -> bool:
 
 _VALIDATORS = {
     "luhn": luhn_ok,
+    "luhn_card": luhn_ok,     # Luhn PLUS the card-specific handling below
     "verhoeff": verhoeff_ok,
     "mod97": mod97_ok,
     "aba": aba_ok,
     "luhn_npi": npi_ok,
 }
+
+# Checksums that operate on digits alone. mod97 is deliberately absent: an
+# IBAN's letters are part of what it checks.
+_DIGIT_CHECKSUMS = {"luhn", "luhn_card", "verhoeff", "aba", "luhn_npi"}
+
+_DIGIT_RUN = re.compile(r"\d(?:[ \-\u00a0\u2007\u202f]?\d)+")
 
 # Characters a masked card number is written with — asterisk, X (either case),
 # and the bullet used in printed statements.
@@ -162,7 +169,7 @@ def _resolve_validator(name: str | None, regex: str):
     if name is None:
         return None
     fn = _VALIDATORS[name]
-    if name == "luhn":
+    if name == "luhn_card":
         # The taxonomy's card regex keeps grouping separators; the checksum
         # needs bare digits only, and only within the valid card-length range.
         #
@@ -180,12 +187,32 @@ def _resolve_validator(name: str | None, regex: str):
         return _card_validator
 
     # mod97 parses the IBAN itself (letters included) and strips separators
-    # internally, so handing it a stripped value changes nothing; the others
-    # are digit checksums that must not see a space.
-    def _normalised(match_text: str) -> bool:
-        return fn(_SEPARATORS.sub("", match_text))
+    # internally, so handing it a stripped value changes nothing.
+    if name not in _DIGIT_CHECKSUMS:
+        def _normalised(match_text: str) -> bool:
+            return fn(_SEPARATORS.sub("", match_text))
+        return _normalised
 
-    return _normalised
+    # A digit checksum must see digits and nothing else.
+    #
+    # It used to see whatever the pattern matched, and several patterns match
+    # their own LABEL -- "ABA routing number 021000021", "NPI: 1234567893" --
+    # because a bare nine- or ten-digit run is not evidence of anything on its
+    # own. The checksum was then handed the label too and could only ever
+    # return False, so those entities never produced a single detection. The
+    # failure was silent in the worst way available to a detector: nothing
+    # logged, nothing raised, just an entity that is always absent.
+    #
+    # The value is the longest run of digits in the match, which is what the
+    # pattern was anchored on. A `(?P<value>...)` group still wins over this
+    # (see matches() and the Presidio recognizer) and is preferred in new
+    # patterns; this is the floor, so that forgetting one degrades to a
+    # correct check rather than to permanent silence.
+    def _digits_only(match_text: str) -> bool:
+        runs = _DIGIT_RUN.findall(match_text) or [match_text]
+        return fn(_SEPARATORS.sub("", max(runs, key=len)))
+
+    return _digits_only
 
 
 # canonical type -> (pattern, optional checksum fn taking the matched text) —

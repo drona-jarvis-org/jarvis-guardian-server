@@ -564,6 +564,17 @@ def _probe(entry: TaxonomyEntry, value: str) -> str | None:
     return f"{entry.pattern.context_words[0]}: {value}"
 
 
+def has_named_generator(entry: TaxonomyEntry) -> bool:
+    """True when this entity has a generator written from its real format
+    rather than one that reads its own detection pattern.
+
+    The benchmark harness reports this as `independent`: a value built by
+    reading the pattern that is about to judge it proves very little, and the
+    difference should be visible in the table rather than averaged away.
+    """
+    return entry.slug in _BY_SLUG or _family_for(entry) != "generic"
+
+
 def generate(entry: TaxonomyEntry, count: int = DEFAULT_BANK_SIZE,
              seed: str | None = None) -> tuple[list[str], str]:
     """(values, how) for one entity.
