@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import secrets
 import sys
 from pathlib import Path
 
@@ -67,7 +68,8 @@ def main() -> int:
 
         print("\n── registration ──")
         r = c.post("/api/v1/apps/register", headers=admin,
-                   json={"app_name": "smoke-test-app", "expiry_days": 1})
+                   json={"app_name": f"smoke-{secrets.token_hex(4)}",
+                         "expiry_days": 1})
         if not check("POST /apps/register", r.status_code == 200, r.text[:200]):
             return 1
         creds = r.json()
