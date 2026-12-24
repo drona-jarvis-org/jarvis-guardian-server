@@ -23,9 +23,24 @@ class EnsembleModelConfig(BaseModel):
     name: str
     type: str                      # "gliner" | "token_classification"
     enabled: bool = False
+    # A Hugging Face repo id OR a path to a checkpoint on disk. GLiNER's
+    # from_pretrained takes either, which is what lets a private or
+    # not-yet-published fine-tune be used without publishing it.
     hf_repo: str = ""
     threshold: float = 0.30
     aggregation_strategy: str = "simple"
+    # Which label set this adapter is asked to find. Zero-shot NER takes the
+    # labels at call time, so a checkpoint fine-tuned on its own label names
+    # has to be ASKED in those names or it answers badly — the label list is
+    # part of the model's interface, not a global constant.
+    #
+    #   pii       the curated PII list in app/core/prompts.py (default, and
+    #             what the stock zero-shot checkpoints were chosen against)
+    #   taxonomy  every entity's display name, lower-cased — the convention a
+    #             checkpoint fine-tuned on this taxonomy will have been
+    #             trained in
+    #   a,b,c     an explicit comma-separated list
+    labels: str = "pii"
 
 
 class LLMProviderConfig(BaseModel):

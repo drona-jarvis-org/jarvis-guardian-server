@@ -74,6 +74,15 @@ def startup() -> None:
     for cfg in settings.ensemble_models:
         if not cfg.enabled:
             continue
+        if not (cfg.hf_repo or "").strip():
+            # An enabled slot with no checkpoint. The adapter would raise
+            # somewhere inside the model library with a message about an
+            # empty repo id, which says nothing about the slot you turned on.
+            pipeline_log.error(
+                "ensemble model %s is enabled but its checkpoint is empty — "
+                "set its *_REPO to a Hugging Face repo id or a path on disk, "
+                "or disable it. Skipping.", cfg.id)
+            continue
         cls = _ADAPTER_TYPES.get(cfg.type)
         if cls is None:
             pipeline_log.warning("unknown ensemble model type %r for %s — skipped", cfg.type, cfg.id)

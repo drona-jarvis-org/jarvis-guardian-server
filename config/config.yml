@@ -106,6 +106,78 @@ ner_ensemble:
       enabled: ${JG_DEBERTA_ENABLED:-false}
       hf_repo: ${JG_DEBERTA_REPO:-Isotonic/deberta-v3-base_finetuned_ai4privacy_v2}
       aggregation_strategy: simple
+    # ── Slots for fine-tuned zero-shot checkpoints ───────────────────────
+    # These name the Seclore AI Labs GLiNER fine-tunes, but ship DISABLED.
+    # The repos are GATED: without access they 401, and a slot that is on by
+    # default and cannot pull its weights would fail at startup for everyone
+    # else. Turn on the ones you can pull:
+    #
+    #   JG_PATTERN_NER_1_ENABLED=true    # ... and so on per slot
+    #
+    # Measured: with the five loadable checkpoints on, gold-tier recall goes
+    # 0.948 -> 1.000 and every one of the 51 entities is covered, while micro
+    # precision falls 0.667 -> 0.437. The ensemble is a recall instrument; it
+    # is meant to be paired with precision control, not run bare. Numbers and
+    # method in docs/BENCHMARK.md.
+    #
+    # contextual-ner-seclore-vl is a GLiNER2 architecture, which the `gliner`
+    # package cannot load — it needs the separate gliner2 library and so has
+    # no adapter here yet. It is listed for completeness and stays disabled.
+    #
+    # `hf_repo` takes a path on disk as readily as a repo id, so a private or
+    # unpublished fine-tune works without publishing it.
+    #
+    # `labels: taxonomy` asks in the taxonomy's own entity names, lower-cased
+    # — the convention a checkpoint fine-tuned on this taxonomy is trained in.
+    # Zero-shot NER takes its labels at call time, so asking a fine-tune in
+    # the wrong names degrades it quietly. Keep `pii` for a stock checkpoint.
+    #
+    # The split is the useful one: entities with a fixed shape (Aadhaar, PAN,
+    # IBAN, card) and entities that need the surrounding text (person, address,
+    # job title, diagnosis) are different problems, and a checkpoint trained
+    # for one is not the better model for the other.
+    - id: pattern_1
+      name: pattern-ner-1
+      type: gliner
+      enabled: ${JG_PATTERN_NER_1_ENABLED:-false}
+      hf_repo: ${JG_PATTERN_NER_1_REPO:-seclore-ai-labs/pattern-ner-seclore-1}
+      threshold: ${JG_PATTERN_NER_1_THRESHOLD:-0.50}
+      labels: ${JG_PATTERN_NER_1_LABELS:-pattern}
+    - id: pattern_2
+      name: pattern-ner-2
+      type: gliner
+      enabled: ${JG_PATTERN_NER_2_ENABLED:-false}
+      hf_repo: ${JG_PATTERN_NER_2_REPO:-seclore-ai-labs/pattern-ner-seclore-2}
+      threshold: ${JG_PATTERN_NER_2_THRESHOLD:-0.50}
+      labels: ${JG_PATTERN_NER_2_LABELS:-pattern}
+    - id: pattern_3
+      name: pattern-ner-3
+      type: gliner
+      enabled: ${JG_PATTERN_NER_3_ENABLED:-false}
+      hf_repo: ${JG_PATTERN_NER_3_REPO:-seclore-ai-labs/pattern-ner-seclore-3}
+      threshold: ${JG_PATTERN_NER_3_THRESHOLD:-0.50}
+      labels: ${JG_PATTERN_NER_3_LABELS:-pattern}
+    - id: contextual_1
+      name: contextual-ner-1
+      type: gliner
+      enabled: ${JG_CONTEXTUAL_NER_1_ENABLED:-false}
+      hf_repo: ${JG_CONTEXTUAL_NER_1_REPO:-seclore-ai-labs/contextual-ner-seclore-1}
+      threshold: ${JG_CONTEXTUAL_NER_1_THRESHOLD:-0.50}
+      labels: ${JG_CONTEXTUAL_NER_1_LABELS:-contextual}
+    - id: contextual_2
+      name: contextual-ner-2
+      type: gliner
+      enabled: ${JG_CONTEXTUAL_NER_2_ENABLED:-false}
+      hf_repo: ${JG_CONTEXTUAL_NER_2_REPO:-seclore-ai-labs/contextual-ner-seclore-base}
+      threshold: ${JG_CONTEXTUAL_NER_2_THRESHOLD:-0.50}
+      labels: ${JG_CONTEXTUAL_NER_2_LABELS:-contextual}
+    - id: contextual_3
+      name: contextual-ner-3
+      type: gliner
+      enabled: ${JG_CONTEXTUAL_NER_3_ENABLED:-false}
+      hf_repo: ${JG_CONTEXTUAL_NER_3_REPO:-seclore-ai-labs/contextual-ner-seclore-vl}
+      threshold: ${JG_CONTEXTUAL_NER_3_THRESHOLD:-0.50}
+      labels: ${JG_CONTEXTUAL_NER_3_LABELS:-contextual}
 
 # ── Precision control: WHO adjudicates a candidate the LLM layer didn't see ──
 # Precision control re-examines regex-only / ner-only / regex+ner candidates
@@ -124,7 +196,12 @@ ner_ensemble:
 # contract says it stays put: in `local` mode it chooses kev ONLY when
 # JG_PRECISION_KEV_URL names this machine or the compose network.
 precision:
-  backend: "${JG_PRECISION_BACKEND:-auto}"
+  # Default kev, fall back to nli automatically. kev-v9 is the only backend
+  # measured with ZERO wrong rejects (docs/BENCHMARK.md) — it never deleted a
+  # real value — so it is the right default. But it answers over HTTP, so if
+  # no kev server is reachable the resolver quietly takes nli instead and
+  # logs which one it used. See app/pipeline/precision/__init__.py.
+  backend: "${JG_PRECISION_BACKEND:-kev}"
   # Two-sided band, not a cutoff: >= confirms, <= 1-threshold rejects, and
   # anything between leaves the bucket alone.
   threshold: ${JG_PRECISION_THRESHOLD:-0.65}
@@ -139,9 +216,21 @@ precision:
   allow_downgrade: ${JG_PRECISION_ALLOW_DOWNGRADE:-false}
   window_chars: ${JG_PRECISION_WINDOW_CHARS:-320}
   laya_repo: "${JG_PRECISION_LAYA_REPO:-convaiinnovations/laya}"
+  # The small base is the default because nli is the FALLBACK path: it has to
+  # load everywhere, including CPU-only boxes. A larger entailment model is
+  # measurably better if you can afford it (~1.7 GB vs ~0.4 GB) — on the
+  # ten-case probe it scored 7/10 with 1 undecided, against 5/10 with 3
+  # undecided for the base:
+  #   JG_PRECISION_NLI_REPO=MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli
+  # seclore-ai-labs/seclore-nli-1 is that same model's weights, unchanged,
+  # republished under the Seclore org; use either, the numbers are the same.
   nli_repo: "${JG_PRECISION_NLI_REPO:-MoritzLaurer/deberta-v3-base-zeroshot-v2.0}"
   kev_url: "${JG_PRECISION_KEV_URL:-}"
-  kev_model: "${JG_PRECISION_KEV_MODEL:-kev-latest}"
+  # kev_seclore_v9 (seclore-ai-labs/seclore-decision-model-1) is the measured
+  # checkpoint: a LoRA + pointer head on Qwen/Qwen3.5-4B-Base. The repo is
+  # gated; `kev-latest` is the public jaredpalmer checkpoint the kev server
+  # serves when you have no access to the Seclore one.
+  kev_model: "${JG_PRECISION_KEV_MODEL:-kev_seclore_v9}"
   kev_timeout_s: ${JG_PRECISION_KEV_TIMEOUT:-30}
 
 # ── Regex/NER layer: Presidio (also the spaCy NER engine backing ner_layer) ──
