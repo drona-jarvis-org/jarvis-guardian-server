@@ -160,12 +160,20 @@ _EQUIVALENT_SLUGS: dict[str, tuple[str, ...]] = {
     "ipv4_address": ("ip_address",),
 }
 
-# Same-country equivalences, which are safe because the label and the slug
-# name the same national identifier.
-_SAME_COUNTRY: dict[str, tuple[str, ...]] = {
+# Per-ALIAS preferences, consulted before the per-target table above.
+#
+# Two reasons to need them. Same-country identifiers: a US passport label
+# and the `us_passport_number` slug name the same document, which the
+# generic table cannot know. And labels whose generic target is too broad:
+# Presidio's LOCATION is a PLACE -- a city, a district, a state -- not a
+# mailing address, so where the taxonomy has an entity for exactly that it
+# is a better answer than `postal_address`, which claims a street and a
+# postcode that were never detected.
+_ALIAS_PREFERENCES: dict[str, tuple[str, ...]] = {
     "us_passport": ("us_passport_number",),
     "us_driver_license": ("us_drivers_license",),
     "pan_card_number": ("in_pan",),
+    "location": ("geo_subdivision",),
 }
 
 # The literal table above, kept pristine: resolution is re-run from it
@@ -211,7 +219,7 @@ def _resolve_equivalents() -> None:
     for _key, _target in list(_ALIASES.items()):
         if _target in _VALID_TYPES:
             continue
-        for _alt in (_SAME_COUNTRY.get(_key, ())
+        for _alt in (_ALIAS_PREFERENCES.get(_key, ())
                      + _EQUIVALENT_SLUGS.get(_target, ())):
             if _alt in _VALID_TYPES:
                 _ALIASES[_key] = _alt

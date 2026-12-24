@@ -40,7 +40,7 @@ Nothing was derived from the regex that judges it, so this tier can catch a
 pattern that is simply wrong. **This is the tier to read.**
 
 **Generated** covers all 89 entities using surrogate values from
-`app/pipeline/surrogates.py`. Its purpose is coverage, not quality: for 58
+`app/pipeline/surrogates.py`. Its purpose is coverage, not quality: for most
 of the 89 the generator cannot build a value the entity's own rule accepts,
 and those score near-zero recall for reasons that have nothing to do with
 detection. The per-entity `value` column says which kind of value was used,
@@ -50,17 +50,17 @@ and the summary carries recall over just the subset where it means something.
 
 | | gold (20 entities, 46 values) | generated (89 entities) |
 |---|---|---|
-| micro precision | **0.630** | 0.596 |
-| micro recall | **0.739** | 0.315 — see below |
-| micro F1 | **0.680** | 0.412 |
-| macro F1 | **0.871** over 14 | 0.855 over 29 |
-| false positives | 20 (2 in negatives) | 95 (2 in negatives) |
+| micro precision | **0.618** | 0.725 |
+| micro recall | **0.739** | 0.337 — see below |
+| micro F1 | **0.673** | 0.460 |
+| macro F1 | **0.871** over 14 | 0.861 over 32 |
+| false positives | 21 (2 in negatives) | 57 (2 in negatives) |
 
-In the generated tier, read the `value` column before any score. For the 26
+In the generated tier, read the `value` column before any score. For the 28
 entities where the generator can build a value the entity's own rule accepts,
-recall is **1.000** over 130 values. For the 58 where it cannot, recall is
-0.017 — that is the generator failing to write a valid value, not the
-detector failing to find one.
+recall is **1.000** over 140 values. Where it cannot, recall collapses — that
+is the generator failing to write a valid value, not the detector failing to
+find one.
 
 Nine entities score a clean 1.000 on hand-written values: `in_aadhaar`,
 `in_pan`, `us_ssn`, `us_npi`, `payment_card_number`, `email_address`,
@@ -70,7 +70,7 @@ deterministic floor actually pays.
 
 ### Where the false positives come from
 
-Three families account for most of the 20:
+Three families account for most of the 21:
 
 - **`phone_number` is greedy** (4 FPs). Any 10–12 digit run near a label
   looks like a phone number, so NPIs and SSNs each pick up a phone-number
@@ -110,6 +110,7 @@ without reading the judging pattern · `value` how the value was made.
 | `date_of_birth` | 2 | yes | by hand | 0 | 2 | 0 | — | 0.000 | — | — |
 | `employee_id` | 2 | yes | by hand | 0 | 2 | 0 | — | 0.000 | — | in_passport_number×1 |
 | `fax_number` | 1 | yes | by hand | 0 | 1 | 0 | — | 0.000 | — | phone_number×1 |
+| `geo_subdivision` | 0 | — | — | 0 | 0 | 1 | 0.000 | — | — | — |
 | `health_plan_member_id` | 1 | yes | by hand | 0 | 1 | 0 | — | 0.000 | — | us_passport_number×1 |
 | `in_driving_licence` | 0 | — | — | 0 | 0 | 2 | 0.000 | — | — | — |
 | `in_pin_code` | 0 | — | — | 0 | 0 | 1 | 0.000 | — | — | — |
@@ -129,7 +130,7 @@ without reading the judging pattern · `value` how the value was made.
 | `in_pan` | 3 | yes | by hand | 3 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
 | `mac_address` | 2 | yes | by hand | 2 | 0 | 0 | 1.000 | 1.000 | 1.000 | ip_address×1 |
 | `payment_card_number` | 4 | yes | by hand | 4 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
-| `postal_address` | 2 | yes | by hand | 2 | 0 | 0 | 1.000 | 1.000 | 1.000 | person_name×1, in_pin_code×1 |
+| `postal_address` | 2 | yes | by hand | 2 | 0 | 0 | 1.000 | 1.000 | 1.000 | person_name×1, geo_subdivision×1, in_pin_code×1 |
 | `us_npi` | 2 | yes | by hand | 2 | 0 | 0 | 1.000 | 1.000 | 1.000 | phone_number×2 |
 | `us_ssn` | 3 | yes | by hand | 3 | 0 | 0 | 1.000 | 1.000 | 1.000 | phone_number×1 |
 
@@ -141,11 +142,11 @@ the rule accepts, so a zero there says nothing about detection.
 | Entity | n | independent | value | TP | FN | FP | P | R | F1 | confused with |
 |---|--:|:--:|:--:|--:|--:|--:|--:|--:|--:|---|
 | `age` | 5 | no | in context | 0 | 5 | 0 | — | 0.000 | — | — |
-| `biometric_identifier` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | person_name×1 |
-| `blood_group` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | person_name×1 |
+| `biometric_identifier` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
+| `blood_group` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `card_expiration_date` | 5 | yes | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `card_service_code` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
-| `card_track_data` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | person_name×1 |
+| `card_track_data` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `cardholder_name` | 5 | yes | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | person_name×5 |
 | `credit_score` | 5 | no | in context | 0 | 5 | 0 | — | 0.000 | — | — |
 | `customer_id` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
@@ -154,61 +155,58 @@ the rule accepts, so a zero there says nothing about detection.
 | `disability_status` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `education_details` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `employee_id` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
-| `employer_name` | 5 | yes | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | person_name×5 |
+| `employer_name` | 5 | yes | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `fax_number` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `full_face_photograph` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
-| `gender` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | person_name×1 |
+| `gender` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `genetic_information` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
-| `geo_subdivision` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | person_name×1 |
-| `geolocation` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | person_name×1 |
+| `geolocation` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `health_plan_member_id` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `health_service_date` | 5 | yes | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `immunization_record` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
-| `in_abha_address` | 5 | yes | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | postal_address×1 |
-| `in_caste_category` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | postal_address×1 |
+| `in_abha_address` | 5 | yes | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | geo_subdivision×1 |
+| `in_caste_category` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `in_driving_licence` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | person_name×2 |
 | `in_gstin` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `in_medical_registration` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
-| `in_ration_card` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | person_name×1, postal_address×1 |
+| `in_ration_card` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `in_upi_id` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
-| `ip_address` | 5 | yes | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | postal_address×1 |
-| `job_title` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | person_name×1 |
+| `job_title` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `lab_test_result` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `mac_address` | 5 | yes | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
-| `marital_status` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | person_name×1 |
+| `marital_status` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `medical_condition` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
-| `medical_procedure` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | person_name×1 |
+| `medical_procedure` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `medical_record_number` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `medication_prescription` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `mental_health_info` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
-| `nationality` | 5 | no | in context | 0 | 5 | 0 | — | 0.000 | — | person_name×1 |
+| `nationality` | 5 | no | in context | 0 | 5 | 0 | — | 0.000 | — | — |
 | `place_of_birth` | 5 | yes | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `political_affiliation` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
-| `procedure_code` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | postal_address×1 |
+| `procedure_code` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `professional_license_number` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
-| `race_ethnicity` | 5 | yes | in context | 0 | 5 | 0 | — | 0.000 | — | postal_address×1 |
+| `race_ethnicity` | 5 | yes | in context | 0 | 5 | 0 | — | 0.000 | — | geo_subdivision×1 |
 | `religion` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `salary_income` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `sexual_orientation` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
-| `signature` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | person_name×1 |
+| `signature` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `social_media_handle` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
-| `url` | 0 | — | — | 0 | 0 | 6 | 0.000 | — | — | — |
-| `url_personal` | 5 | yes | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | person_name×5 |
-| `us_alien_registration_number` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | person_name×2 |
-| `us_drivers_license` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | person_name×1 |
+| `url` | 0 | — | — | 0 | 0 | 7 | 0.000 | — | — | — |
+| `us_alien_registration_number` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
+| `us_drivers_license` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `us_itin` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
 | `us_license_plate` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
-| `us_medicaid_id` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | postal_address×1, person_name×1 |
-| `us_zip_code` | 5 | yes | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | postal_address×2 |
-| `username` | 5 | yes | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | person_name×5 |
-| `us_passport_number` | 5 | no | UNCHECKED | 0 | 5 | 2 | 0.000 | 0.000 | 0.000 | person_name×1 |
-| `person_name` | 5 | yes | UNCHECKED | 5 | 0 | 45 | 0.100 | 1.000 | 0.182 | — |
+| `us_medicaid_id` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | person_name×1 |
+| `us_zip_code` | 5 | yes | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | geo_subdivision×2 |
+| `username` | 5 | no | UNCHECKED | 0 | 5 | 0 | — | 0.000 | — | — |
+| `geo_subdivision` | 5 | no | UNCHECKED | 0 | 5 | 4 | 0.000 | 0.000 | 0.000 | — |
+| `us_passport_number` | 5 | no | UNCHECKED | 0 | 5 | 2 | 0.000 | 0.000 | 0.000 | — |
+| `person_name` | 5 | yes | UNCHECKED | 5 | 0 | 12 | 0.294 | 1.000 | 0.455 | — |
 | `phone_number` | 5 | yes | accepted | 5 | 0 | 10 | 0.333 | 1.000 | 0.500 | card_pin_block×4, us_passport_number×2 |
-| `postal_address` | 5 | yes | accepted | 5 | 0 | 10 | 0.333 | 1.000 | 0.500 | in_pin_code×5 |
 | `card_pin_block` | 5 | no | accepted | 5 | 0 | 9 | 0.357 | 1.000 | 0.526 | person_name×1 |
 | `imei_number` | 5 | no | accepted | 5 | 0 | 5 | 0.500 | 1.000 | 0.667 | — |
 | `in_pin_code` | 5 | no | accepted | 5 | 0 | 5 | 0.500 | 1.000 | 0.667 | card_pin_block×5 |
-| `vehicle_identification_number` | 5 | no | accepted | 5 | 0 | 2 | 0.714 | 1.000 | 0.833 | postal_address×1 |
+| `vehicle_identification_number` | 5 | no | accepted | 5 | 0 | 2 | 0.714 | 1.000 | 0.833 | — |
 | `in_uan` | 5 | no | accepted | 5 | 0 | 1 | 0.833 | 1.000 | 0.909 | — |
 | `advertising_id` | 5 | no | accepted | 5 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
 | `bank_account_number` | 5 | no | accepted | 5 | 0 | 0 | 1.000 | 1.000 | 1.000 | vehicle_identification_number×2, in_uan×1, phone_number×1 |
@@ -219,11 +217,14 @@ the rule accepts, so a zero there says nothing about detection.
 | `in_aadhaar_vid` | 5 | no | accepted | 5 | 0 | 0 | 1.000 | 1.000 | 1.000 | imei_number×5 |
 | `in_abha_number` | 5 | no | accepted | 5 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
 | `in_ckyc_number` | 5 | no | accepted | 5 | 0 | 0 | 1.000 | 1.000 | 1.000 | phone_number×1 |
-| `in_pan` | 5 | no | accepted | 5 | 0 | 0 | 1.000 | 1.000 | 1.000 | person_name×2 |
+| `in_pan` | 5 | no | accepted | 5 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
 | `in_passport_number` | 5 | no | accepted | 5 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
 | `in_vehicle_registration` | 5 | no | accepted | 5 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
 | `in_voter_id` | 5 | no | accepted | 5 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `ip_address` | 5 | yes | accepted | 5 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
 | `payment_card_number` | 5 | no | accepted | 5 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
+| `postal_address` | 5 | yes | accepted | 5 | 0 | 0 | 1.000 | 1.000 | 1.000 | in_pin_code×5 |
+| `url_personal` | 5 | yes | accepted | 5 | 0 | 0 | 1.000 | 1.000 | 1.000 | url×1 |
 | `us_dea_number` | 5 | no | accepted | 5 | 0 | 0 | 1.000 | 1.000 | 1.000 | person_name×1 |
 | `us_ein` | 5 | no | accepted | 5 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |
 | `us_medicare_mbi` | 5 | no | accepted | 5 | 0 | 0 | 1.000 | 1.000 | 1.000 | — |

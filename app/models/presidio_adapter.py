@@ -356,6 +356,44 @@ def _looks_like_a_filename(value: str) -> bool:
 
 _HOSTLIKE_TYPES = {"url", "domain_name"}
 
+# Types a statistical NER model assigns to spans of PROSE: a person, a place,
+# an organisation. A code identifier is none of those, however it is cased.
+_PROSE_TYPES = {"person_name", "name", "postal_address", "address",
+                "geo_subdivision", "organization", "location"}
+
+_SCREAMING_SNAKE = re.compile(r"\A[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\Z")
+
+
+def _looks_like_a_code_identifier(value: str) -> bool:
+    """True for a token that is an identifier, not a person or a place.
+
+    spaCy reads a deploy config and offers `AWS_SECRET_ACCESS_KEY` as a
+    location and `wJalrXUtnFEMI` as one too. In an IDE client that is a
+    costly false positive -- config and code are most of what is pasted --
+    and the finding is doubly misleading, because it reports a street
+    address nobody wrote.
+
+    Two shapes are rejected, both of which no name or place-name has:
+
+    - SCREAMING_SNAKE_CASE, which is an environment variable or a constant.
+    - A single unspaced word carrying capitals after the first letter, which
+      is camelCase or a slice of a base64 secret. A real multi-word name has
+      spaces; a single capitalised word ("Bengaluru", "Priya") has none of
+      its own capitals after the first and is kept.
+
+    Only applied to NER output. A pattern that matched is evidence of its own
+    and is never second-guessed here.
+    """
+    value = value.strip()
+    if not value:
+        return False
+    if _SCREAMING_SNAKE.match(value):
+        return True
+    if " " in value or "\t" in value:
+        return False
+    return sum(1 for c in value[1:] if c.isupper()) >= 2
+
+
 
 def consulted_entities() -> list[str]:
     """The labels actually asked of Presidio, for the taxonomy now loaded.
@@ -414,6 +452,11 @@ def predict(text: str) -> tuple[list[EntityHit], list[EntityHit]]:
         recognizer = (r.recognition_metadata or {}).get("recognizer_name", "?")
         value, etype = text[r.start:r.end], normalize_type(r.entity_type)
         if etype in _HOSTLIKE_TYPES and _looks_like_a_filename(value):
+            continue
+        # NER only: a pattern match is evidence of its own shape and is
+        # never overruled here.
+        if (recognizer == _NER_RECOGNIZER and etype in _PROSE_TYPES
+                and _looks_like_a_code_identifier(value)):
             continue
         hit = EntityHit(value=value, type=etype,
                         score=float(r.score), model=f"presidio:{recognizer}", start=r.start, end=r.end)

@@ -206,3 +206,54 @@ def test_a_credential_match_reports_the_secret_not_the_label():
         regex_hits, _ = presidio_adapter.predict(text)
         got = [h.value for h in regex_hits if h.type == etype]
         assert expected in got, f"{etype} on {text!r} -> {got}"
+
+
+# ── A code identifier is not a person or a place ─────────────────────────────
+
+def test_a_config_identifier_is_not_a_person_or_a_place():
+    """spaCy read a deploy config and offered AWS_SECRET_ACCESS_KEY as a
+    location, and a slice of the base64 secret as another. In an IDE client
+    config and code are most of what gets pasted, so that false positive is
+    expensive -- and it reports a street address nobody wrote."""
+    from app.models import presidio_adapter
+    presidio_adapter.load()
+    text = ("Here is the deploy config, check the syntax:\n"
+            "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE\n"
+            "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")
+    _regex, ner = presidio_adapter.predict(text)
+    prose = [h for h in ner if h.type in presidio_adapter._PROSE_TYPES]
+    assert prose == [], [(h.type, h.value) for h in prose]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Priya Sharma moved to Bengaluru last March.", "person_name"),
+        ("Please contact Ravindra Kulkarni in Pune about the invoice.",
+         "person_name"),
+    ],
+)
+def test_real_names_in_prose_still_detected(text, expected):
+    """The guard must not be bought by losing what it is guarding."""
+    from app.models import presidio_adapter
+    presidio_adapter.load()
+    _regex, ner = presidio_adapter.predict(text)
+    assert expected in {h.type for h in ner}, [(h.type, h.value) for h in ner]
+
+
+@pytest.mark.parametrize(
+    ("value", "rejected"),
+    [
+        ("AWS_SECRET_ACCESS_KEY", True),   # screaming snake
+        ("MAX_RETRIES", True),
+        ("wJalrXUtnFEMI", True),           # base64 slice
+        ("getUserName", True),             # camelCase
+        ("Priya Sharma", False),           # two words, one capital each
+        ("Bengaluru", False),              # one capitalised word
+        ("McDonald", False),               # one internal capital is a name
+        ("San Francisco", False),
+    ],
+)
+def test_which_shapes_count_as_a_code_identifier(value, rejected):
+    from app.models.presidio_adapter import _looks_like_a_code_identifier
+    assert _looks_like_a_code_identifier(value) is rejected, value
