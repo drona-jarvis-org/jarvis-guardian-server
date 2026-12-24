@@ -18,16 +18,26 @@ def _taxonomy_labels(kind: str) -> list[str]:
     problems, and the Seclore checkpoints are trained that way: the pattern
     models on the shaped entities, the contextual models on the rest.
 
-    Asking every model for all 133 names ignores that split, and it is not
-    free. A contextual checkpoint handed "national identity number" will
-    find one in any 9-to-12 digit run it sees; in the measured gold run the
-    ten label names that appear in NO gold document still produced 44 of the
-    125 false positives, `national identity number` alone accounting for 18.
-    Routing each model to the half it was trained on removes those labels
-    from the models that cannot ground them.
+    MEASURED, AND NOT YET A GOOD DEFAULT. Splitting on "has a regex" gives
+    117 pattern labels against 16 contextual ones, because this taxonomy
+    attaches a pattern to nearly everything. On the gold tier that is worse
+    than not splitting at all:
 
-    `taxonomy` keeps the old behaviour (every name) so existing configs do
-    not change meaning.
+        all 133 labels to every model   P 0.437  R 1.000  F1 0.608  125 FP
+        routed 117 / 16                 P 0.303  R 0.979  F1 0.462  219 FP
+
+    The reason is the lopsidedness, not the idea. The pattern models keep
+    almost every label, so they gain nothing, while the contextual models
+    are left with 16 very broad names -- "name", "address", "cardholder
+    name" -- and apply them to far more spans than before. False positives
+    rose 75%.
+
+    So `taxonomy` remains the default and these two are opt-in. The split
+    worth trying is a semantic one: Seclore's own entity sheet marks 31
+    entities pattern and 58 contextual, and several it calls contextual
+    (bank account number, postal address, passport number) carry a regex
+    here and so land on the wrong side of the rule below. Re-deriving the
+    split from that sheet is the next experiment, not this one.
     """
     from app.core.entity_taxonomy import TAXONOMY
 

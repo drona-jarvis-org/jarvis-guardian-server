@@ -142,42 +142,42 @@ ner_ensemble:
       enabled: ${JG_PATTERN_NER_1_ENABLED:-false}
       hf_repo: ${JG_PATTERN_NER_1_REPO:-seclore-ai-labs/pattern-ner-seclore-1}
       threshold: ${JG_PATTERN_NER_1_THRESHOLD:-0.50}
-      labels: ${JG_PATTERN_NER_1_LABELS:-pattern}
+      labels: ${JG_PATTERN_NER_1_LABELS:-taxonomy}
     - id: pattern_2
       name: pattern-ner-2
       type: gliner
       enabled: ${JG_PATTERN_NER_2_ENABLED:-false}
       hf_repo: ${JG_PATTERN_NER_2_REPO:-seclore-ai-labs/pattern-ner-seclore-2}
       threshold: ${JG_PATTERN_NER_2_THRESHOLD:-0.50}
-      labels: ${JG_PATTERN_NER_2_LABELS:-pattern}
+      labels: ${JG_PATTERN_NER_2_LABELS:-taxonomy}
     - id: pattern_3
       name: pattern-ner-3
       type: gliner
       enabled: ${JG_PATTERN_NER_3_ENABLED:-false}
       hf_repo: ${JG_PATTERN_NER_3_REPO:-seclore-ai-labs/pattern-ner-seclore-3}
       threshold: ${JG_PATTERN_NER_3_THRESHOLD:-0.50}
-      labels: ${JG_PATTERN_NER_3_LABELS:-pattern}
+      labels: ${JG_PATTERN_NER_3_LABELS:-taxonomy}
     - id: contextual_1
       name: contextual-ner-1
       type: gliner
       enabled: ${JG_CONTEXTUAL_NER_1_ENABLED:-false}
       hf_repo: ${JG_CONTEXTUAL_NER_1_REPO:-seclore-ai-labs/contextual-ner-seclore-1}
       threshold: ${JG_CONTEXTUAL_NER_1_THRESHOLD:-0.50}
-      labels: ${JG_CONTEXTUAL_NER_1_LABELS:-contextual}
+      labels: ${JG_CONTEXTUAL_NER_1_LABELS:-taxonomy}
     - id: contextual_2
       name: contextual-ner-2
       type: gliner
       enabled: ${JG_CONTEXTUAL_NER_2_ENABLED:-false}
       hf_repo: ${JG_CONTEXTUAL_NER_2_REPO:-seclore-ai-labs/contextual-ner-seclore-base}
       threshold: ${JG_CONTEXTUAL_NER_2_THRESHOLD:-0.50}
-      labels: ${JG_CONTEXTUAL_NER_2_LABELS:-contextual}
+      labels: ${JG_CONTEXTUAL_NER_2_LABELS:-taxonomy}
     - id: contextual_3
       name: contextual-ner-3
       type: gliner
       enabled: ${JG_CONTEXTUAL_NER_3_ENABLED:-false}
       hf_repo: ${JG_CONTEXTUAL_NER_3_REPO:-seclore-ai-labs/contextual-ner-seclore-vl}
       threshold: ${JG_CONTEXTUAL_NER_3_THRESHOLD:-0.50}
-      labels: ${JG_CONTEXTUAL_NER_3_LABELS:-contextual}
+      labels: ${JG_CONTEXTUAL_NER_3_LABELS:-taxonomy}
 
 # ── Precision control: WHO adjudicates a candidate the LLM layer didn't see ──
 # Precision control re-examines regex-only / ner-only / regex+ner candidates
