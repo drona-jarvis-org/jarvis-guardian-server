@@ -32,12 +32,13 @@ def _taxonomy_labels(kind: str) -> list[str]:
     name" -- and apply them to far more spans than before. False positives
     rose 75%.
 
-    So `taxonomy` remains the default and these two are opt-in. The split
-    worth trying is a semantic one: Seclore's own entity sheet marks 31
-    entities pattern and 58 contextual, and several it calls contextual
-    (bank account number, postal address, passport number) carry a regex
-    here and so land on the wrong side of the rule below. Re-deriving the
-    split from that sheet is the next experiment, not this one.
+    So `taxonomy` remains the default for the 133-entity taxonomy, where the
+    split is structural and lopsided. On the 89-entity TRAINED taxonomy
+    (`config/entities_trained/`) the split is the one the checkpoints were
+    actually trained on -- 31 pattern, 58 contextual, exactly as Seclore's
+    entity sheet marks them -- and there `pattern`/`contextual` is the
+    correct setting, because each model is then asked only in the names it
+    was taught.
     """
     from app.core.entity_taxonomy import TAXONOMY
 
@@ -48,7 +49,16 @@ def _taxonomy_labels(kind: str) -> list[str]:
         if not label or label in seen:
             continue
         if kind != "taxonomy":
-            shaped = entry.pattern is not None
+            # Split on whether the REGEX LAYER actually runs for this entity,
+            # not on whether a pattern happens to be present. A contextual
+            # entity may still carry a regex as a hint while the taxonomy
+            # leaves it to the models -- `us_zip_code` and `procedure_code`
+            # are both of those -- and keying off `entry.pattern` put every
+            # such entity on the pattern side, which is how the 117/16 split
+            # that measured worse was produced. `layers` is the taxonomy's own
+            # statement of which detector owns the entity, so it is what the
+            # label routing follows.
+            shaped = "regex" in entry.layers or "all" in entry.layers
             if (kind == "pattern") != shaped:
                 continue
         seen.add(label)

@@ -89,6 +89,36 @@ BUILTIN = [
 ]
 
 
+# The built-in cases name taxonomy slugs, and a taxonomy is data: the trained
+# 89-entity set spells the same entities `in_pan`, `in_aadhaar`,
+# `email_address`, `payment_card_number`. Passing a slug the loaded taxonomy
+# does not have would hand every backend an entity type it cannot reason
+# about, and the comparison would measure the mismatch rather than the models.
+_SLUG_ALIASES = {
+    "pan": ("pan", "in_pan"),
+    "email": ("email", "email_address"),
+    "payment_card": ("payment_card", "payment_card_number"),
+    "person_name": ("person_name",),
+    "aadhaar_number": ("aadhaar_number", "in_aadhaar"),
+}
+
+
+def _retype(cases: list[dict]) -> list[dict]:
+    """Re-point each case at the slug the LOADED taxonomy actually uses."""
+    from app.core.entity_taxonomy import TAXONOMY_BY_SLUG
+
+    out = []
+    for c in cases:
+        c = dict(c)
+        if c["type"] not in TAXONOMY_BY_SLUG:
+            for cand in _SLUG_ALIASES.get(c["type"], ()):
+                if cand in TAXONOMY_BY_SLUG:
+                    c["type"] = cand
+                    break
+        out.append(c)
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -108,6 +138,7 @@ def main() -> int:
     from app.pipeline import precision
 
     cases = json.loads(args.cases.read_text()) if args.cases else BUILTIN
+    cases = _retype(cases)
     backend = precision.resolve()
     cfg = settings.precision
     print(f"backend   : {backend}")

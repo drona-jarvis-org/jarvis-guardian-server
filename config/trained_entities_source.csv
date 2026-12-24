@@ -1,0 +1,227 @@
+slug,entity_name,description,regex_patterns,validator,context_keywords,ner_labels,layers,llm_validated,label_required,score,category,jurisdictions,regulations,risk
+alien_registration_number,Alien Registration Number (A-Number),USCIS immigrant identifier: letter A followed by 7 to 9 digits.,"\bA[0-9]{7,9}\b",,"A-Number
+alien registration
+USCIS","alien registration number (a-number)
+A-Number
+alien registration
+USCIS",all,TRUE,FALSE,0.80,pii,US,NIST-800-122,high
+aadhaar_virtual_id,Aadhaar Virtual ID (VID),"16-digit revocable UIDAI token mapped to an Aadhaar number, used instead of it for eKYC.","(?i:\b(?:VID|virtual\s*id)\b)[\s\S]{0,40}?\b[2-9][0-9]{15}\b",,"VID
+virtual ID
+eKYC","aadhaar virtual id (vid)
+VID
+virtual ID
+eKYC",all,TRUE,FALSE,0.80,pii,IN,DPDPA,critical
+medicare_beneficiary_identifier,Medicare Beneficiary Identifier (MBI),"11-char CMS Medicare ID; excludes S, L, O, I, B and Z.",\b[1-9][ACDEFGHJKMNPQRTUVWXY][ACDEFGHJKMNPQRTUVWXY0-9][0-9][ACDEFGHJKMNPQRTUVWXY][ACDEFGHJKMNPQRTUVWXY0-9][0-9][ACDEFGHJKMNPQRTUVWXY]{2}[0-9]{2}\b,,"MBI
+Medicare","medicare beneficiary identifier (mbi)
+MBI
+Medicare",all,TRUE,FALSE,0.80,phi,US,HIPAA,critical
+national_drug_code,National Drug Code (NDC),"10 or 11-digit FDA drug identifier in 4-4-2, 5-3-2 or 5-4-1 labeler-product-package format.","\b[0-9]{4,5}-[0-9]{3,4}-[0-9]{1,2}\b",,"NDC
+national drug code","national drug code (ndc)
+NDC
+national drug code",all,TRUE,FALSE,0.80,phi,US,HIPAA,medium
+mobile_advertising_id,Mobile Advertising / Cookie ID,Device advertising identifier (IDFA / AAID) expressed as a UUID.,\b[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\b,,"IDFA
+AAID
+advertising ID","mobile advertising / cookie id
+IDFA
+AAID
+advertising ID",all,TRUE,FALSE,0.80,pii,"US,IN",DPDPA,medium
+us_zip_code,ZIP Code,"US postal code: 5 digits, or ZIP+4 as 12345-6789.",\b[0-9]{5}(?:-[0-9]{4})?\b,,"ZIP
+zip code
+postal code","zip code
+ZIP
+zip code
+postal code","ner,llm",TRUE,FALSE,0.80,pii,US,HIPAA,low
+pin_code,PIN Code,"6-digit India Post postal index number, first digit 1-9.",\b[1-9][0-9]{5}\b,,"PIN code
+pincode
+postal index","pin code
+PIN code
+pincode
+postal index","ner,llm",TRUE,FALSE,0.80,pii,IN,DPDPA,low
+blood_group,Blood Group,ABO and Rh blood type of an individual.,\b(?:A|B|AB|O)[ ]?(?:\+|-|pos|neg|positive|negative)\b,,"blood group
+blood type","blood group
+blood group
+blood type",all,TRUE,FALSE,0.80,phi,"US,IN",HIPAA,high
+procedure_code,Procedure Code (CPT/HCPCS),5-digit CPT code or HCPCS Level II code (letter followed by 4 digits).,\b(?:[0-9]{5}|[A-V][0-9]{4})\b,,"CPT
+HCPCS
+procedure code","procedure code (cpt/hcpcs)
+CPT
+HCPCS
+procedure code","ner,llm",TRUE,FALSE,0.80,phi,US,HIPAA,high
+ration_card_number,Ration Card Number,"State-issued PDS household card number, 10 to 15 alphanumerics.",,,"ration card
+PDS
+fair price shop","ration card number
+ration card
+PDS
+fair price shop","ner,llm",TRUE,TRUE,0.80,pii,IN,DPDPA,medium
+biometric_identifier,Biometric Identifier,"Fingerprint, iris, retina, voiceprint or face-geometry template of a person.",,,"fingerprint
+iris scan
+retina
+voiceprint
+face geometry
+biometric","biometric identifier
+fingerprint
+iris scan
+retina
+voiceprint
+face geometry
+biometric","ner,llm",TRUE,TRUE,0.80,pii,"US,IN",DPDPA,critical
+full_face_photograph,Full-Face Photograph,Full-face photo or comparable image that can visually identify an individual.,,,"photograph
+full-face photo
+headshot
+passport photo","full-face photograph
+photograph
+full-face photo
+headshot
+passport photo","ner,llm",TRUE,TRUE,0.80,pii,"US,IN",HIPAA,high
+signature_image,Signature,Handwritten or digital signature that uniquely attributes an individual.,,,"signature
+signed by
+specimen signature","signature
+signature
+signed by
+specimen signature","ner,llm",TRUE,TRUE,0.80,pii,"US,IN",NIST-800-122,high
+professional_license_number,Certificate / License Number,"Professional, occupational or certification licence number issued to an individual.",,,"licence number
+license number
+certificate number
+registration number","certificate / license number
+licence number
+license number
+certificate number
+registration number","ner,llm",TRUE,TRUE,0.80,pii,"US,IN",HIPAA,medium
+religion,Religion,Religious belief or affiliation of an individual.,,,"religion
+faith
+religious","religion
+religion
+faith
+religious","ner,llm",TRUE,TRUE,0.80,pii,"US,IN",DPDPA,critical
+caste_category,Caste / Social Category,"Caste, tribe or reservation category of a person, such as SC, ST, OBC or General.",,,"caste
+category
+SC
+ST
+OBC
+reservation","caste / social category
+caste
+category
+SC
+ST
+OBC
+reservation","ner,llm",TRUE,TRUE,0.80,pii,IN,DPDPA,critical
+place_of_birth,Place of Birth,"City, state or country where an individual was born.",,,"place of birth
+born in
+birthplace","place of birth
+place of birth
+born in
+birthplace","ner,llm",TRUE,TRUE,0.80,pii,"US,IN",NIST-800-122,medium
+sexual_orientation,Sexual Orientation,Sexual orientation of an individual.,,,"sexual orientation
+LGBTQ","sexual orientation
+sexual orientation
+LGBTQ","ner,llm",TRUE,TRUE,0.80,pii,"US,IN",SPDI,critical
+political_affiliation,Political Affiliation,"Political party membership, opinion or voting preference of an individual.",,,"political affiliation
+party membership
+voted for","political affiliation
+political affiliation
+party membership
+voted for","ner,llm",TRUE,TRUE,0.80,pii,"US,IN",DPDPA,critical
+social_media_handle,Social Media Handle,User handle on a social platform.,"(?<![A-Za-z0-9._%+-])@[A-Za-z0-9_]{2,30}\b",,"handle
+Instagram
+LinkedIn
+X
+Twitter","social media handle
+handle
+Instagram
+LinkedIn
+X
+Twitter","ner,llm",TRUE,FALSE,0.80,pii,"US,IN",DPDPA,medium
+username,Username / Login ID,Account login name or user ID identifying an individual in a system.,,,"username
+login
+user ID
+login ID","username / login id
+username
+login
+user ID
+login ID","ner,llm",TRUE,TRUE,0.80,pii,"US,IN",DPDPA,medium
+employer_name,Employer Name,Name of the organisation where an individual works or has worked.,,,"employer
+employed at
+works at
+company","employer name
+employer
+employed at
+works at
+company","ner,llm",TRUE,TRUE,0.80,pii,"US,IN",NIST-800-122,low
+job_title,Job Title / Designation,"Occupation, role or designation of an individual.",,,"job title
+designation
+role
+position","job title / designation
+job title
+designation
+role
+position","ner,llm",TRUE,TRUE,0.80,pii,"US,IN",NIST-800-122,low
+credit_score,Credit Score,"Bureau credit score, CIBIL 300-900 in India or FICO 300-850 in the USA.","(?i:\b(?:CIBIL|FICO|credit\s*score)\b)[\s\S]{0,30}?\b[3-8][0-9]{2}\b",,"CIBIL
+FICO
+credit score","credit score
+CIBIL
+FICO
+credit score",all,TRUE,FALSE,0.80,pii,"US,IN",FCRA,high
+card_service_code,Card Service Code,3-digit magnetic-stripe code defining card usage and acceptance rules.,,,service code,"card service code
+service code","ner,llm",TRUE,TRUE,0.80,pci,"US,IN",PCI-DSS,high
+medicaid_id,Medicaid ID,State Medicaid recipient identifier.,,,Medicaid,"medicaid id
+Medicaid","ner,llm",TRUE,TRUE,0.80,phi,US,HIPAA,critical
+medical_registration_number,Medical Practitioner Reg. Number,NMC or State Medical Council registration number of a doctor.,,,"medical council
+NMC
+registration number
+MCI","medical practitioner reg. number
+medical council
+NMC
+registration number
+MCI","ner,llm",TRUE,TRUE,0.80,phi,IN,DPDPA,medium
+medical_procedure,Treatment / Procedure,"Surgery, therapy or clinical procedure received by an individual.",,,"procedure
+surgery
+treatment
+therapy","treatment / procedure
+procedure
+surgery
+treatment
+therapy","ner,llm",TRUE,TRUE,0.80,phi,"US,IN",HIPAA,critical
+genetic_information,Genetic Information,"DNA, genomic test results or family medical history of an individual.",,,"genetic
+genome
+DNA
+hereditary","genetic information
+genetic
+genome
+DNA
+hereditary","ner,llm",TRUE,TRUE,0.80,phi,"US,IN",GINA,critical
+mental_health_info,Mental Health / Substance Use,"Psychiatric diagnosis, therapy notes or substance-use treatment of an individual.",,,"mental health
+psychiatric
+therapy
+substance use
+depression","mental health / substance use
+mental health
+psychiatric
+therapy
+substance use
+depression","ner,llm",TRUE,TRUE,0.80,phi,"US,IN",HIPAA,critical
+disability_status,Disability Status,"Physical or mental disability, its type or percentage.",,,"disability
+UDID
+handicap
+impairment","disability status
+disability
+UDID
+handicap
+impairment","ner,llm",TRUE,TRUE,0.80,phi,"US,IN",ADA,critical
+immunization_record,Vaccination / Immunization Record,"Vaccine name, dose and date administered to an individual.",,,"vaccine
+vaccination
+immunization
+dose
+CoWIN","vaccination / immunization record
+vaccine
+vaccination
+immunization
+dose
+CoWIN","ner,llm",TRUE,TRUE,0.80,phi,"US,IN",HIPAA,high
+health_service_date,Admission / Discharge Date,"Admission, discharge, visit or death date tied to a healthcare event.",,,"admitted
+discharge
+admission date
+visit date","admission / discharge date
+admitted
+discharge
+admission date
+visit date","ner,llm",TRUE,TRUE,0.80,phi,"US,IN",HIPAA,high

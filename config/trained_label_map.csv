@@ -1,0 +1,90 @@
+trained_entity_id,trained_label,ensemble,our_slug,category,country
+person_name,Person Name,contextual,person_name,pii_direct_entity,"India, USA"
+email_address,Email Address,pattern,email,pii_direct_entity,"India, USA"
+phone_number,Phone Number,pattern,phone_number,pii_direct_entity,"India, USA"
+fax_number,Fax Number,contextual,fax_number,pii_direct_entity,"India, USA"
+postal_address,Postal Address,contextual,address,pii_direct_entity,"India, USA"
+us_ssn,Social Security Number (SSN),pattern,ssn,pii_direct_entity,USA
+us_itin,Individual Taxpayer ID Number (ITIN),pattern,tax_id,pii_direct_entity,USA
+us_passport_number,US Passport Number,contextual,passport_number,pii_direct_entity,USA
+us_drivers_license,US Driver's License / State ID,contextual,driving_licence_number,pii_direct_entity,USA
+us_alien_registration_number,Alien Registration Number (A-Number),pattern,alien_registration_number,pii_direct_entity,USA
+in_aadhaar,Aadhaar Number,pattern,aadhaar_number,pii_direct_entity,India
+in_aadhaar_vid,Aadhaar Virtual ID (VID),pattern,aadhaar_virtual_id,pii_direct_entity,India
+in_pan,Permanent Account Number (PAN),pattern,pan,pii_direct_entity,India
+in_passport_number,Indian Passport Number,pattern,passport_number,pii_direct_entity,India
+in_driving_licence,Indian Driving Licence Number,pattern,driving_licence_number,pii_direct_entity,India
+in_voter_id,Voter ID (EPIC Number),pattern,voter_id,pii_direct_entity,India
+in_ration_card,Ration Card Number,contextual,ration_card_number,pii_direct_entity,India
+in_uan,Universal Account Number (UAN),contextual,uan,pii_direct_entity,India
+in_ckyc_number,CKYC Identifier (KIN),contextual,ckyc_number,pii_direct_entity,India
+bank_account_number,Bank Account Number,contextual,bank_account,pii_direct_entity,"India, USA"
+in_upi_id,UPI ID (VPA),pattern,upi_vpa,pii_direct_entity,India
+biometric_identifier,Biometric Identifier,contextual,biometric_identifier,pii_direct_entity,"India, USA"
+full_face_photograph,Full-Face Photograph,contextual,full_face_photograph,pii_direct_entity,"India, USA"
+signature,Signature,contextual,signature_image,pii_direct_entity,"India, USA"
+professional_license_number,Certificate / License Number,contextual,professional_license_number,pii_direct_entity,"India, USA"
+date_of_birth,Date of Birth,contextual,date_of_birth,pii_indirect_entity,"India, USA"
+age,Age,contextual,age,pii_indirect_entity,"India, USA"
+gender,Gender / Sex,contextual,gender_marital_status,pii_indirect_entity,"India, USA"
+race_ethnicity,Race / Ethnicity,contextual,ethnic_group,pii_indirect_entity,"India, USA"
+religion,Religion,contextual,religion,pii_indirect_entity,"India, USA"
+in_caste_category,Caste / Social Category,contextual,caste_category,pii_indirect_entity,India
+nationality,Nationality / Citizenship,contextual,nationality,pii_indirect_entity,"India, USA"
+place_of_birth,Place of Birth,contextual,place_of_birth,pii_indirect_entity,"India, USA"
+marital_status,Marital Status,contextual,gender_marital_status,pii_indirect_entity,"India, USA"
+sexual_orientation,Sexual Orientation,contextual,sexual_orientation,pii_indirect_entity,"India, USA"
+political_affiliation,Political Affiliation,contextual,political_affiliation,pii_indirect_entity,"India, USA"
+geo_subdivision,City / District / State,contextual,state_or_province_name,pii_indirect_entity,"India, USA"
+us_zip_code,ZIP Code,contextual,us_zip_code,pii_indirect_entity,USA
+in_pin_code,PIN Code,contextual,pin_code,pii_indirect_entity,India
+geolocation,Geolocation Coordinates,pattern,gps_coordinates,pii_indirect_entity,"India, USA"
+ip_address,IP Address,pattern,ipv4_address,pii_indirect_entity,"India, USA"
+mac_address,MAC Address,pattern,mac_address,pii_indirect_entity,"India, USA"
+imei_number,IMEI Number,pattern,imei,pii_indirect_entity,"India, USA"
+device_serial_number,Device Identifier / Serial No.,contextual,electronic_serial_number_esn,pii_indirect_entity,"India, USA"
+advertising_id,Mobile Advertising / Cookie ID,pattern,advertising_id,pii_indirect_entity,"India, USA"
+url_personal,Personal URL,pattern,url,pii_indirect_entity,"India, USA"
+social_media_handle,Social Media Handle,contextual,social_media_handle,pii_indirect_entity,"India, USA"
+username,Username / Login ID,contextual,username,pii_indirect_entity,"India, USA"
+employee_id,Employee ID,contextual,employee_id,pii_indirect_entity,"India, USA"
+customer_id,Customer / Account ID,contextual,account_id,pii_indirect_entity,"India, USA"
+employer_name,Employer Name,contextual,employer_name,pii_indirect_entity,"India, USA"
+job_title,Job Title / Designation,contextual,job_title,pii_indirect_entity,"India, USA"
+education_details,Education Details,contextual,education_level,pii_indirect_entity,"India, USA"
+salary_income,Salary / Income,contextual,salary_ctc_amount,pii_indirect_entity,"India, USA"
+credit_score,Credit Score,contextual,credit_score,pii_indirect_entity,"India, USA"
+vehicle_identification_number,Vehicle Identification No. (VIN),pattern,chassis_vin,pii_indirect_entity,"India, USA"
+in_vehicle_registration,Vehicle Registration Number,pattern,vehicle_registration_number,pii_indirect_entity,India
+us_license_plate,US License Plate Number,contextual,vehicle_registration_number,pii_indirect_entity,USA
+in_gstin,GSTIN,pattern,gstin,pii_indirect_entity,India
+us_ein,Employer Identification Number (EIN),pattern,tax_id,pii_indirect_entity,USA
+payment_card_number,Payment Card Number (PAN),pattern,payment_card,pci_entity,"India, USA"
+cardholder_name,Cardholder Name,contextual,cardholder_name,pci_entity,"India, USA"
+card_expiration_date,Card Expiration Date,contextual,card_expiry_date,pci_entity,"India, USA"
+card_service_code,Card Service Code,contextual,card_service_code,pci_entity,"India, USA"
+card_verification_code,Card Verification Code (CVV/CVC/CID),contextual,cvv,pci_entity,"India, USA"
+card_track_data,Full Track Data,pattern,credit_card_track_data,pci_entity,"India, USA"
+card_pin_block,PIN / PIN Block,contextual,otp_or_pin,pci_entity,"India, USA"
+medical_record_number,Medical Record Number (MRN),contextual,medical_record_number,health_entity,"India, USA"
+health_plan_member_id,Health Insurance / Member ID,contextual,health_insurance_member_id,health_entity,"India, USA"
+us_medicare_mbi,Medicare Beneficiary Identifier (MBI),pattern,medicare_beneficiary_identifier,health_entity,USA
+us_medicaid_id,Medicaid ID,contextual,medicaid_id,health_entity,USA
+in_abha_number,ABHA Number,pattern,abha_number,health_entity,India
+in_abha_address,ABHA Address,pattern,abha_number,health_entity,India
+us_npi,National Provider Identifier (NPI),pattern,national_provider_identifier_npi,health_entity,USA
+us_dea_number,DEA Registration Number,pattern,drug_enforcement_administration_dea_number,health_entity,USA
+in_medical_registration,Medical Practitioner Reg. Number,contextual,medical_registration_number,health_entity,India
+medical_condition,Medical Diagnosis / Condition,contextual,medical_context,health_entity,"India, USA"
+icd_code,ICD-10 Diagnosis Code,pattern,medical_diagnosis_code,health_entity,"India, USA"
+procedure_code,Procedure Code (CPT/HCPCS),contextual,procedure_code,health_entity,USA
+us_ndc,National Drug Code (NDC),pattern,national_drug_code,health_entity,USA
+medication_prescription,Medication / Prescription,contextual,medication_dosage,health_entity,"India, USA"
+medical_procedure,Treatment / Procedure,contextual,medical_procedure,health_entity,"India, USA"
+lab_test_result,Lab Test Result,contextual,health_vitals,health_entity,"India, USA"
+genetic_information,Genetic Information,contextual,genetic_information,health_entity,"India, USA"
+mental_health_info,Mental Health / Substance Use,contextual,mental_health_info,health_entity,"India, USA"
+disability_status,Disability Status,contextual,disability_status,health_entity,"India, USA"
+blood_group,Blood Group,contextual,blood_group,health_entity,"India, USA"
+immunization_record,Vaccination / Immunization Record,contextual,immunization_record,health_entity,"India, USA"
+health_service_date,Admission / Discharge Date,contextual,health_service_date,health_entity,"India, USA"

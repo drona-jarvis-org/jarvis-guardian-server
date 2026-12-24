@@ -151,6 +151,26 @@ class TaxonomyEntry:
 AADHAAR_SLUG = "aadhaar_number"
 
 
+def _resolve_aadhaar_slug() -> str:
+    """Find whatever this taxonomy calls Aadhaar.
+
+    The recognizer below is keyed by slug, and a taxonomy that spells the
+    entity differently -- `in_aadhaar` in the trained 89-entity set -- used to
+    raise KeyError while BUILDING the Presidio analyzer, which took the whole
+    pattern layer down with it: every score became 0.000 for every entity, not
+    just Aadhaar. The slug is data, so it is looked up rather than assumed.
+
+    The Virtual ID is a different entity (16 digits, revocable) and must not
+    match here.
+    """
+    for entry in TAXONOMY:
+        text = f"{entry.slug} {entry.name}".lower()
+        if "aadhaar" in text and not any(
+                w in text for w in ("vid", "virtual")):
+            return entry.slug
+    return "aadhaar_number"
+
+
 # ── CSV parsing ──────────────────────────────────────────────────────────────
 
 _TRUE = {"true", "1", "yes", "y"}
@@ -379,6 +399,10 @@ def load_taxonomy() -> list[TaxonomyEntry]:
 TAXONOMY: list[TaxonomyEntry] = load_taxonomy()
 
 TAXONOMY_BY_SLUG: dict[str, TaxonomyEntry] = {e.slug: e for e in TAXONOMY}
+
+# Rebind now that the taxonomy is loaded: a custom JG_TAXONOMY_DIR may spell
+# Aadhaar differently, and the Presidio recognizer is keyed by this slug.
+AADHAAR_SLUG = _resolve_aadhaar_slug()
 
 
 def reload_taxonomy() -> int:

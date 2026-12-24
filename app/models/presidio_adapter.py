@@ -208,7 +208,13 @@ def _build_recognizers() -> list[EntityRecognizer]:
     # AadhaarRecognizer replaces, never accompanies, the generic recognizer for
     # that slug — registering both would report every Aadhaar twice, once with
     # the checksum-or-label rule applied and once without it.
-    recognizers: list[EntityRecognizer] = [AadhaarRecognizer()]
+    # Only when this taxonomy actually has Aadhaar. Building the recognizer
+    # unconditionally meant a taxonomy without it raised KeyError here and the
+    # analyzer never loaded at all -- so every entity scored 0.000, not just
+    # this one.
+    recognizers: list[EntityRecognizer] = []
+    if AADHAAR_SLUG in REGEX_BANK:
+        recognizers.append(AadhaarRecognizer())
     for entry in TAXONOMY:
         if entry.slug == AADHAAR_SLUG or entry.pattern is None:
             continue
