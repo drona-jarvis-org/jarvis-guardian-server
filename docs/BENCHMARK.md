@@ -382,13 +382,23 @@ python scripts/api_smoke.py
 [`screenshots/`](screenshots/) are captured at 2× against a live engine, not
 mocked:
 
-| | |
+| screen | what it shows |
 |---|---|
-| [PII round trip](screenshots/05-pii-roundtrip-mask-anonymise-deanonymise.png) | scan → anonymise → de-anonymise on one document, with the replacement table and a byte-exact restore |
-| [Dashboard](screenshots/02-dashboard-overview.png) | events, blocked, masked, skipped |
+| [PII round trip](screenshots/05-pii-roundtrip-mask-anonymise-deanonymise.png) | scan → anonymise → de-anonymise on one document, the full replacement table, and a byte-exact restore |
+| [Dashboard — overview](screenshots/02-dashboard-overview.png) | events, blocked, masked, skipped; events over time, detections by type, events by IDE, actions taken |
+| [Incidents and blocks](screenshots/03-dashboard-incidents-and-blocks.png) | every event with its remediation, including the blocks |
+| [PII activity](screenshots/07-dashboard-pii-activity.png) | anonymisation requests and pool activity — never the values |
+| [URL guard](screenshots/08-dashboard-url-guard.png) | download decisions and the whitelist |
+| [Agents](screenshots/09-dashboard-agents.png) · [Machines](screenshots/10-dashboard-machines.png) | which IDE and which host each event came from |
+| [Analytics](screenshots/11-dashboard-analytics.png) · [Users](screenshots/12-dashboard-users.png) | trends; accounts, roles and per-user enablement |
 | [Entity store](screenshots/04-entities.png) | all 133 entities, editable |
 | [Agent download](screenshots/06-download.png) | per-OS install |
 | [Sign-in](screenshots/01-login.png) | |
+
+The dashboard shots carry 44 real events ingested through the agent's own
+`/api/v1/ingest` endpoint across Claude Code, Cursor and Codex CLI — 8 blocks,
+19 masks, and the anonymise / mask+anonymise / mask-all / gateway-mask
+remediations — so the counts and every chart are live, not placeholder art.
 
 The round-trip shot is also the evidence for two anonymisation defects found
 and fixed while taking it: a PAN was being replaced by a person's name, and a
