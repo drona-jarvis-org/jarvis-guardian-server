@@ -343,18 +343,40 @@ def _expand_class(cls: str) -> str:
     return "".join(keep or out)
 
 
+# The gap between a context keyword and the value it introduces: `[\s\S]{0,60}?`
+# or `.{0,40}?`. It carries no shape -- it means "up to N characters of
+# anything" -- but to a character-class expander `[\s\S]` is just the set
+# {whitespace} | {non-whitespace}, which contains the literal 'S', and a
+# {0,60} quantifier then happily emits "SSSSSS". That is where the surrogate
+# for policy_number came from:
+#
+#     policy_number  POL-884213  ->  SSS
+#
+# which is not a policy number under any reading of its definition. Strip the
+# skip along with the keyword group it follows, so only the value fragment
+# (here `\b[A-Z0-9]{2}[A-Z0-9/\-]{4,18}\b`) ever reaches the generator.
+_LEADING_SKIP = re.compile(r"^(?:\[\^?(?:\\s\\S|\\S\\s)\]|\.)(?:\{\d*,?\d*\}|[*+])\??")
+
+
 def _strip_context_groups(regex: str) -> str:
-    """Drop leading `(?i:...)` / `(?:...)` groups -- the keyword scaffolding."""
+    """Drop leading `(?i:...)` / `(?:...)` groups -- the keyword scaffolding --
+    and the `[\\s\\S]{0,N}?` gap that separates them from the value."""
     s = regex
-    while s.startswith("("):
-        close = _close_of(s, 1)
-        if close == -1:
-            return s
-        rest = s[close + 1:]
-        # A quantified group is part of the value, not scaffolding.
-        if rest[:1] in ("?", "*", "+", "{"):
-            return s
-        s = rest
+    changed = True
+    while changed:
+        changed = False
+        while s.startswith("("):
+            close = _close_of(s, 1)
+            if close == -1:
+                return s
+            rest = s[close + 1:]
+            # A quantified group is part of the value, not scaffolding.
+            if rest[:1] in ("?", "*", "+", "{"):
+                return s
+            s, changed = rest, True
+        stripped = _LEADING_SKIP.sub("", s, count=1)
+        if stripped != s:
+            s, changed = stripped, True
     return s
 
 

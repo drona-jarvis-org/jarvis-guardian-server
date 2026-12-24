@@ -46,11 +46,51 @@ def random_string(n: int = _RAND_LEN) -> str:
     return "".join(random.choices(string.ascii_lowercase + string.digits, k=n))
 
 
+def resolve_by_value(entities: list[dict]) -> list[dict]:
+    """One entity per distinct value, picking the best-evidenced type.
+
+    The mapping is keyed by VALUE, because de-anonymisation is a string
+    replacement and one original can only map to one replacement. But two
+    layers routinely claim the SAME literal under different types: the regex
+    layer reads `ABCDE1234F` as a pan, and the NER layer reads the same token
+    as a person_name, because an all-caps word next to "PAN is" looks like a
+    surname to a zero-shot model.
+
+    Whichever of those came last used to win, so the surrogate for a PAN was
+    a person's name:
+
+        "Her PAN is ABCDE1234F"  ->  "Her PAN is Hannah Deshpande"
+
+    which is not a PAN, does not satisfy the entity's own definition, and is
+    exactly what an anonymised document must not contain. (It only happened
+    when no real name was in the text: with one present, person_name bound to
+    that instead and the PAN came out correctly — which is why it survived
+    casual testing.)
+
+    So prefer the type that can prove itself. A type whose regex matches the
+    value has evidence; a type that merely guessed has none. Ties keep the
+    first occurrence, so behaviour is unchanged wherever there is no clash.
+    """
+    from app.pipeline import regex_bank
+
+    best: dict[str, dict] = {}
+    scored: dict[str, int] = {}
+    for e in entities:
+        value, etype = e["value"], e["type"]
+        try:
+            score = 1 if regex_bank.matches(etype, value) else 0
+        except Exception:
+            score = 0
+        if value not in best or score > scored[value]:
+            best[value], scored[value] = e, score
+    return list(best.values())
+
+
 def tag_anonymise(entities: list[dict], fixed: dict[str, str]) -> dict[str, str]:
     """{value: type} -> {value: "<type>randomstring<type>"}, reusing any
     already-fixed replacement from the pool so repeats stay stable."""
     mapping = dict(fixed)
-    for e in entities:
+    for e in resolve_by_value(entities):
         if e["value"] in mapping:
             continue
         mapping[e["value"]] = f"<{e['type']}>{random_string()}<{e['type']}>"
@@ -83,7 +123,7 @@ def bank_anonymise(chunk: str, entities: list[dict], fixed: dict[str, str]) -> d
     from app.pipeline import surrogates
 
     mapping = dict(fixed)
-    todo = [e for e in entities if e["value"] not in mapping]
+    todo = [e for e in resolve_by_value(entities) if e["value"] not in mapping]
     if not todo:
         return mapping
 
@@ -146,7 +186,7 @@ _JSON_OBJECT_RE = re.compile(r"\{.*\}", re.DOTALL)
 def contextual_anonymise(chunk: str, entities: list[dict], fixed: dict[str, str]) -> dict[str, str]:
     """Same shape as tag_anonymise but replacements come from the LLM."""
     mapping = dict(fixed)
-    todo = [e for e in entities if e["value"] not in mapping]
+    todo = [e for e in resolve_by_value(entities) if e["value"] not in mapping]
     if not todo:
         return mapping
     user_payload = json.dumps({
