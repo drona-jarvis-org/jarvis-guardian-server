@@ -198,13 +198,36 @@ Measured zero-shot with [`scripts/probe_precision.py`](../scripts/probe_precisio
 10 cases — five real values in business context, five placeholders a regex
 cannot tell apart:
 
-| Backend | Correct | What it got wrong |
-|---|---|---|
-| `nli` | 6/10, 2 undecided | **Rejected a real payment card** in a chargeback note at p=0.238. Confirmed a documented example address at p=0.873. |
-| `laya` 0.3.22 | 1/4 | Rejected a real PAN and a real email. Confirmed a placeholder PAN at **p=1.000**. Warns its own temperatures are uncalibrated — and that probability is what this stage thresholds on. |
+| Backend | Correct | Real values wrongly rejected | What it got wrong |
+|---|---|--:|---|
+| `llm` — Gemma 4 12B, self-hosted vLLM | **10/10** | **0** | nothing on this probe |
+| `kev` — kev v9 (`seclore-decision-model-1`) | 7/10 | **0** | confirmed two placeholders; one undecided |
+| `nli` — DeBERTa-v3-**large** MNLI | 7/10 | 1 | the fine-tuned weights behind `seclore-nli-1`; two points better than base |
+| `nli` — DeBERTa-v3-base (the CPU default) | 5/10 | 1 | **Rejected a real payment card** in a chargeback note at p=0.238. Confirmed a documented example address at p=0.873. |
+| `laya` 0.3.22 | 4/10 | 3 | Rejected a real PAN and a real email. Confirmed a placeholder PAN at **p=1.000**. Warns its own temperatures are uncalibrated — and that probability is what this stage thresholds on. |
 
 laya's authors describe it as a base to specialise, not a zero-shot engine,
 and this is what that means in practice.
+
+**A fine-tune changes the picture, which is the point of the column above.**
+kev v9 is fine-tuned for exactly this decision and is the only *local*
+backend that never rejected a real value, which is why `precision.backend`
+defaults to it. It still confirmed two placeholders — it buys precision on
+the reject side, not omniscience.
+
+And even a clean reject rate does not make downgrading worth it here. On the
+gold tier, with the NER ensemble on and kev adjudicating with downgrades
+enabled:
+
+| configuration | precision | recall | F1 |
+|---|--:|--:|--:|
+| baseline, no ensemble, no adjudication | 0.667 | 0.948 | **0.783** |
+| + NER ensemble | 0.437 | **1.000** | 0.608 |
+| + NER ensemble + kev v9, downgrades on | 0.628 | 0.732 | 0.676 |
+
+kev recovers most of the precision the ensemble costs, and pays a quarter of
+the recall for it — ending below the baseline it was meant to improve. That
+is the measurement behind the default, not a hunch about model quality.
 
 So the local backends **confirm only**. An upgrade raises confidence on a true
 hit; a rejection is counted, logged and ignored. The stage can gain
@@ -226,10 +249,31 @@ JG_PRECISION_ALLOW_DOWNGRADE=true
 
 ### Still not wired in
 
-`jaredpalmer/kev-9b`, `typesafe/jev-1.13` and laya's `vegaml` engine answer
-the same schema and would drop into `app/pipeline/precision/` as another
-backend. They are not shipped as options because nothing here has measured
-them.
+`typesafe/jev-1.13` and laya's `vegaml` engine answer the same schema and
+would drop into `app/pipeline/precision/` as another backend. They are not
+shipped as options because nothing here has measured them.
+
+## 5. The Seclore fine-tuned checkpoints
+
+Six NER slots and the decision model carry Seclore repo ids in
+`config.yml`. **All ship `enabled: false`, because the repos are gated** — a
+slot on by default that cannot pull its weights fails at startup for
+everyone without access, with an error that explains nothing. `hf_repo`
+accepts a path on disk as readily as a repo id, which is how these were
+measured.
+
+| slot | repo | state |
+|---|---|---|
+| `pattern_ner_1..3` | `seclore-ai-labs/pattern-ner-seclore-{1,2,3}` | GLiNER, load and run |
+| `contextual_ner_1..2` | `seclore-ai-labs/contextual-ner-seclore-{1,base}` | GLiNER, load and run |
+| `contextual_ner_3` | `seclore-ai-labs/contextual-ner-seclore-vl` | **cannot load** — GLiNER2 architecture, needs the separate `gliner2` library; no adapter yet |
+| `kev_model` | `seclore-ai-labs/seclore-decision-model-1` (kev v9) | LoRA + pointer head on `Qwen/Qwen3.5-4B-Base` |
+| `nli_repo` | `seclore-ai-labs/seclore-nli-1` | same weights as the public `MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli` |
+
+With the five loadable checkpoints enabled, gold-tier recall reaches
+**1.000** against 0.948 — no gold entity is missed, and all 51 are covered
+rather than 50 — while precision falls to 0.437. Treat the ensemble as a
+recall instrument, paired with adjudication, not as a drop-in upgrade.
 
 ---
 
