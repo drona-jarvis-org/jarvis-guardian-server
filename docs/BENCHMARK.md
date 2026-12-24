@@ -303,13 +303,37 @@ five decoys that should be rejected:
 
 | backend | correct | real values wrongly rejected | decoys wrongly confirmed | undecided |
 |---|--:|--:|--:|--:|
-| `nli` (DeBERTa zero-shot, 369 MB) | 5/10 | 1 | 1 | 3 |
-| `laya` (ModernBERT, 807 MB) | 4/10 | 3 | 2 | 1 |
+| `llm` — Gemma 4 12B, self-hosted vLLM | **10/10** | **0** | 0 | 0 |
+| `kev` — kev v9 (`seclore-decision-model-1`) | 7/10 | **0** | 2 | 1 |
+| `nli` — DeBERTa-v3-**large** MNLI (= `seclore-nli-1`), 1.7 GB | 7/10 | 1 | 1 | 1 |
+| `nli` — DeBERTa-v3-base zero-shot, 369 MB | 5/10 | 1 | 1 | 3 |
+| `laya` — ModernBERT, 807 MB | 4/10 | 3 | 2 | 1 |
 
-Both local backends would **delete real findings** if
-`precision.allow_downgrade` were true. It is false, and should stay false.
-A backend that scores at chance on a ten-case probe has no business dropping
-a Luhn-valid card number.
+The column that decides the default is **real values wrongly rejected**: a
+precision check that deletes a true finding is worse than no precision check
+at all. Only `llm` and `kev` scored a zero there, and of those only `kev`
+keeps the text on the host — so `precision.backend` defaults to `kev`, and
+falls back to `llm` (if that layer is on) or `nli` when no kev server
+answers.
+
+`nli` and `laya` would both **delete real findings** if
+`precision.allow_downgrade` were true. It is false, and should stay false
+for them.
+
+### Does adjudication pay for itself?
+
+Enabling downgrades on top of the NER ensemble, gold tier:
+
+| configuration | precision | recall | F1 |
+|---|--:|--:|--:|
+| baseline, no ensemble, no adjudication | 0.667 | 0.948 | **0.783** |
+| + NER ensemble | 0.437 | **1.000** | 0.608 |
+| + NER ensemble + `kev` v9, downgrades on | 0.628 | 0.732 | 0.676 |
+
+kev recovers most of the precision the ensemble costs (0.437 → 0.628) but
+pays 0.268 of recall for it, and the result is still below the plain
+baseline. On this corpus, letting a backend delete findings is a net loss.
+That is the measurement behind `allow_downgrade: false`.
 
 Measure before trusting one:
 
@@ -327,9 +351,46 @@ python scripts/probe_precision.py --backend nli
 Two things shape every figure above, and both are worth stating so the 0.948
 is read for what it is.
 
-- **The NER ensemble** (GLiNER, Piiranha, DeBERTa) is disabled by default and
-  was not loaded. The entities that depend on a semantic read rather than a
-  pattern — `salary_ctc_amount`, `health_insurance_member_id` and the rest of
-  the NER-only group — improve once it is on.
+- **The NER ensemble is disabled by default** and was not loaded for the
+  headline figures. Measured separately with five fine-tuned GLiNER
+  checkpoints enabled, gold-tier recall reaches **1.000** — no gold entity is
+  missed, and all 51 are covered against 50 — while micro precision falls to
+  0.437 on 125 false positives. The ensemble is a recall instrument. Of those
+  125, **44 come from ten label names that appear in no gold document at all**
+  (`national identity number` alone accounts for 18), which is taxonomy
+  overlap rather than detection failure. Per-entity tables in
+  [`bench/`](bench/).
 - **Every value sits in a short carrier sentence.** Real documents are
   longer, messier, and get chunked before they reach the detector.
+
+## The API surface
+
+`scripts/api_smoke.py` walks every engine route against real models, not
+mocks: register, health, scan, mask, scan-mask, anonymise, de-anonymise,
+extract, check-file, the entity store and its pattern tester, the credential
+gate and the URL guard.
+
+**25 passed, 0 failed.** One skip (`GET /entities`) when no database is
+attached, which is the documented behaviour rather than a failure.
+
+```bash
+python scripts/api_smoke.py
+```
+
+## What the screens look like
+
+[`screenshots/`](screenshots/) are captured at 2× against a live engine, not
+mocked:
+
+| | |
+|---|---|
+| [PII round trip](screenshots/05-pii-roundtrip-mask-anonymise-deanonymise.png) | scan → anonymise → de-anonymise on one document, with the replacement table and a byte-exact restore |
+| [Dashboard](screenshots/02-dashboard-overview.png) | events, blocked, masked, skipped |
+| [Entity store](screenshots/04-entities.png) | all 133 entities, editable |
+| [Agent download](screenshots/06-download.png) | per-OS install |
+| [Sign-in](screenshots/01-login.png) | |
+
+The round-trip shot is also the evidence for two anonymisation defects found
+and fixed while taking it: a PAN was being replaced by a person's name, and a
+policy number by the string `SSS`. Both are described in the commit history
+and covered by regression tests.
