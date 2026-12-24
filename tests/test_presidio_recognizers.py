@@ -210,13 +210,29 @@ def test_a_credential_match_reports_the_secret_not_the_label():
 
 # ── A code identifier is not a person or a place ─────────────────────────────
 
+
+def _require_ner(presidio_adapter) -> None:
+    """Skip where the NER model is not running.
+
+    These two tests are ABOUT what the NER layer offers and what the guard
+    does with it. In `llm` mode the layer is off and in a bare checkout the
+    spaCy model may be absent; either way `ner` comes back empty, which
+    makes the "real names survive" assertion fail and the "config is not a
+    place" assertion pass vacuously. Neither tells the truth about the
+    guard.
+    """
+    presidio_adapter.load()
+    if not presidio_adapter.ner_ready():
+        pytest.skip("NER layer not running — nothing for this guard to filter")
+
+
 def test_a_config_identifier_is_not_a_person_or_a_place():
     """spaCy read a deploy config and offered AWS_SECRET_ACCESS_KEY as a
     location, and a slice of the base64 secret as another. In an IDE client
     config and code are most of what gets pasted, so that false positive is
     expensive -- and it reports a street address nobody wrote."""
     from app.models import presidio_adapter
-    presidio_adapter.load()
+    _require_ner(presidio_adapter)
     text = ("Here is the deploy config, check the syntax:\n"
             "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE\n"
             "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")
@@ -236,7 +252,7 @@ def test_a_config_identifier_is_not_a_person_or_a_place():
 def test_real_names_in_prose_still_detected(text, expected):
     """The guard must not be bought by losing what it is guarding."""
     from app.models import presidio_adapter
-    presidio_adapter.load()
+    _require_ner(presidio_adapter)
     _regex, ner = presidio_adapter.predict(text)
     assert expected in {h.type for h in ner}, [(h.type, h.value) for h in ner]
 
