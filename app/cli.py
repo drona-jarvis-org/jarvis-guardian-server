@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import csv
 import logging
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -24,7 +25,12 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message
 log = logging.getLogger("app.cli")
 
 _ROOT = Path(__file__).resolve().parents[1]
-SEED_DIR = _ROOT / "config" / "entities"
+# The SAME directory app/core/entity_taxonomy.py loads from, env var included.
+# These used to disagree: with JG_TAXONOMY_DIR set, the pipeline ran on the
+# trained 89-entity set while `seed`, `reseed` and the portal's "restore the
+# shipped definition" button all read config/entities/ -- so a reset wrote a
+# definition from a taxonomy that was not loaded.
+SEED_DIR = Path(os.environ.get("JG_TAXONOMY_DIR", _ROOT / "config" / "entities"))
 
 # Written by seed/reseed; every other column falls back to the table default.
 _COLUMNS = (

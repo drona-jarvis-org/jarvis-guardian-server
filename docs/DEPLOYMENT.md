@@ -105,8 +105,15 @@ JG_MODE=local uvicorn app.main:app --port 8600
 ```
 
 Definitions then come from `config/entities/*.csv` and cannot be edited at
-runtime. That is the right setup for a developer trying the scanner, and for
-embedding it in something else.
+runtime. The portal's entity table still LISTS them, filters them and opens
+each one in full -- it is reading the same seed the running taxonomy was
+loaded from -- and the drawer says so instead of offering a Save that has
+nowhere to land. That is the right setup for a developer trying the scanner,
+and for embedding it in something else.
+
+`JG_TAXONOMY_DIR` chooses which directory of CSVs is loaded, and the portal,
+`app.cli seed` and the portal's "restore the shipped definition" button all
+follow it, so there is one definition set and not two.
 
 `JG_MODE=regex` skips the model download entirely and starts in about a
 second. It detects every pattern-backed entity and no names or addresses.

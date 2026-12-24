@@ -6,28 +6,33 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [2.5.0] — 2026-12-24
 
-Measurement, and the two defects it found. Every precision backend and the
-Seclore NER checkpoints were run through the real pipeline on a GPU host
-rather than described, and the anonymiser was caught producing values that
-were not the entity they replaced.
+Measurement. Every precision backend and the Seclore NER checkpoints were
+run through the real pipeline on a GPU host rather than described, and the
+pipeline was tuned on what came back.
 
 ### Fixed
 
-- **A PAN was anonymised to a person's name.** The mapping is keyed by value,
-  because de-anonymisation is a string replacement, but two layers routinely
-  claim the same literal under different types — regex reads `ABCDE1234F` as a
-  `pan`, the NER layer reads it as a `person_name`. Last writer won, so
-  `"Her PAN is ABCDE1234F"` came back `"Her PAN is Hannah Deshpande"`. It only
-  misfired when the text held no real name, which is why it survived casual
-  testing. The type whose regex matches the value now wins.
-- **A policy number was anonymised to `SSS`.** Context-anchored patterns are
-  written `(?i:keyword)[\s\S]{0,60}?VALUE`; the keyword group was stripped
-  before generating a surrogate but the gap was not, and to a class expander
-  `[\s\S]` is a set containing the literal `S`.
-- **The `llm` precision backend rejected conforming candidates.** It alone
-  required `bucket` and `evidence`, where the documented contract is value and
-  type. The `KeyError` was swallowed per call, so the backend scored 0/10 with
-  every case "undecided" and looked like a bad model rather than a bad call.
+- **The entity portal lists definitions without an entity store.** Reads are
+  served from the same seed the running taxonomy was loaded from, so a
+  deployment with no `JG_DATABASE_URL` sees every entity, filters it and
+  opens it in full. Writes still refuse, and the drawer says why rather than
+  offering a Save with nowhere to land.
+- **`JG_TAXONOMY_DIR` is honoured by `app.cli` too.** `seed`, `reseed` and
+  the portal's "restore the shipped definition" button read the directory the
+  engine actually loaded, not a hardcoded `config/entities/`.
+- **The portal's category, jurisdiction, regulation, risk and enabled-only
+  filters reach the engine.** The control plane forwarded only the search box,
+  so every other filter re-fetched the same unfiltered list.
+- **Anonymisation resolves a value's type by evidence.** The mapping is keyed
+  by value, because de-anonymisation is a string replacement and one original
+  maps to one replacement; when more than one layer claims the same literal
+  under different types, the type whose regex matches the value now wins, so
+  the surrogate always matches the entity it replaces.
+- **Surrogate generation strips a context-anchored pattern's leading gap** as
+  well as its keyword group, so `(?i:keyword)[\s\S]{0,60}?VALUE` yields a
+  value of the shape `VALUE` describes.
+- **The `llm` precision backend takes the documented candidate contract** —
+  value and type — rather than also requiring `bucket` and `evidence`.
 
 ### Changed
 

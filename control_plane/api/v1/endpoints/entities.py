@@ -22,6 +22,7 @@ are the only calls that use the engine admin token.
 from __future__ import annotations
 
 import asyncio
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
@@ -58,10 +59,25 @@ async def _call(method: str, path: str, body: dict | None = None,
 # ── Reads: any signed-in user ───────────────────────────────────────────────
 
 @router.get("")
-async def list_entities(request: Request, q: str = "", layer: str = "",
-                        limit: int = 500, _: dict = Depends(_session)):
-    query = f"?q={q}&layer={layer}&limit={limit}"
-    return await _call("GET", f"/api/v1/entities{query}")
+async def list_entities(request: Request, q: str = "", category: str = "",
+                        jurisdiction: str = "", regulation: str = "",
+                        risk: str = "", enabled_only: bool = False,
+                        _: dict = Depends(_session)):
+    """Forward the portal's filters to the engine.
+
+    Every filter the table offers is named here. This used to accept only
+    `q` (plus a `layer` and `limit` the engine has no such parameters for),
+    so choosing a category or a risk level in the UI re-fetched the identical
+    unfiltered list and the page looked like the filter did nothing.
+
+    urlencode, not an f-string: a search for `a&b` would otherwise arrive as
+    two parameters.
+    """
+    params = {"q": q, "category": category, "jurisdiction": jurisdiction,
+              "regulation": regulation, "risk": risk}
+    query = urlencode({k: v for k, v in params.items() if v}
+                      | ({"enabled_only": "true"} if enabled_only else {}))
+    return await _call("GET", "/api/v1/entities" + (f"?{query}" if query else ""))
 
 
 @router.get("/engine-health")

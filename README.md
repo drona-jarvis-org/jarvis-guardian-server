@@ -110,7 +110,7 @@ real events across Claude Code, Cursor and Codex CLI.
 | [URL guard](docs/screenshots/08-dashboard-url-guard.png) | download decisions and the whitelist |
 | [Agents](docs/screenshots/09-dashboard-agents.png) · [Machines](docs/screenshots/10-dashboard-machines.png) | which IDE and which host each event came from |
 | [Analytics](docs/screenshots/11-dashboard-analytics.png) · [Users](docs/screenshots/12-dashboard-users.png) | trends; accounts, roles, per-user enablement |
-| [Entity store](docs/screenshots/04-entities.png) | all 133 entities, editable in place |
+| [Entity store](docs/screenshots/04-entities.png) | every entity listed, filterable, and editable in place when an entity store is configured |
 | [Agent download](docs/screenshots/06-download.png) · [Sign-in](docs/screenshots/01-login.png) | per-OS install |
 
 ---

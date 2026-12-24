@@ -43,16 +43,65 @@ _VALID_CATEGORY = {"pii", "phi", "pci", "secret", "financial", "legal",
 _VALID_RISK = {"critical", "high", "medium", "low"}
 
 
-def _require_store() -> None:
+def _store_enabled() -> bool:
     from app.db.session import db_enabled
-    if not db_enabled():
+    return db_enabled()
+
+
+def _require_store() -> None:
+    """Gate the WRITES. Reads are served from the seed instead -- see _seed().
+
+    This used to gate the reads too, which made the portal's entity table
+    empty on every deployment without Postgres, under a message saying the
+    definitions were being read from the seed CSV. They were: the pipeline
+    was scanning with them at that very moment. The only thing missing was
+    somewhere to put an EDIT, so refusing to show an operator what the
+    scanner looks for was answering a question nobody asked.
+    """
+    if not _store_enabled():
         raise HTTPException(
             status_code=503,
-            detail=("the entity store is not configured (JG_DATABASE_URL unset), so "
-                    "definitions are read from the seed CSV and cannot be edited at "
-                    "runtime. Start the Postgres service, or edit config/entities/*.csv "
-                    "and restart."),
+            detail=("definitions are read from the seed CSV and cannot be edited at "
+                    "runtime, because the entity store is not configured "
+                    "(JG_DATABASE_URL unset). Start the Postgres service to edit them "
+                    "here, or edit the seed CSVs and restart."),
         )
+
+
+def _seed() -> list[dict[str, Any]]:
+    """The seed rows, shaped like store rows, newest file timestamp and all.
+
+    This is the same directory app/core/entity_taxonomy.py loaded the running
+    taxonomy from, so what the portal shows is what the pipeline is using --
+    not a second copy that could drift from it.
+    """
+    from datetime import UTC, datetime
+
+    from app.cli import SEED_DIR, _seed_rows
+
+    stamps = [p.stat().st_mtime for p in SEED_DIR.glob("*.csv")]
+    # A definition genuinely last changed when its file did. Inventing now()
+    # would show every entity as edited on each page load.
+    stamp = datetime.fromtimestamp(max(stamps), tz=UTC) if stamps \
+        else datetime.now(UTC)
+
+    rows = []
+    for raw in _seed_rows():
+        row = dict(raw)
+        # Columns the store has and the CSV does not. A seeded row is enabled
+        # (disabling one is an edit, and edits need the store) and built-in.
+        row.setdefault("enabled", True)
+        row["is_builtin"] = True
+        row["has_regex"] = bool(row.get("regex_patterns"))
+        row["created_at"] = row["updated_at"] = stamp
+        rows.append(row)
+    rows.sort(key=lambda r: r["slug"])
+    return rows
+
+
+def _in_list(cell: str, want: str) -> bool:
+    """Exact membership in a comma-separated cell -- so SA does not match USA."""
+    return want in [p.strip() for p in (cell or "").split(",")]
 
 
 def _row(slug: str) -> dict[str, Any]:
@@ -75,8 +124,29 @@ async def list_entities(
     q: str | None = Query(None, description="substring of slug or display name"),
     enabled_only: bool = Query(False),
 ) -> list[EntitySummary]:
-    """Every entity, filtered. This is what the portal's table is built from."""
-    _require_store()
+    """Every entity, filtered. This is what the portal's table is built from.
+
+    Served from the entity store when there is one, and from the seed CSV when
+    there is not. Both are reads of the definitions the pipeline is running.
+    """
+    if not _store_enabled():
+        rows = _seed()
+        if category:
+            rows = [r for r in rows if r["category"] == category]
+        if risk:
+            rows = [r for r in rows if r["risk"] == risk]
+        if jurisdiction:
+            rows = [r for r in rows if _in_list(r["jurisdictions"], jurisdiction)]
+        if regulation:
+            rows = [r for r in rows if _in_list(r["regulations"], regulation)]
+        if q:
+            needle = q.lower()
+            rows = [r for r in rows if needle in r["slug"].lower()
+                    or needle in r["entity_name"].lower()]
+        if enabled_only:
+            rows = [r for r in rows if r["enabled"]]
+        return [EntitySummary(**r) for r in rows]
+
     from sqlalchemy import text
 
     from app.db.session import session_scope
@@ -117,7 +187,11 @@ async def list_entities(
 @router.get("/entities/{slug}", response_model=EntityDetail)
 async def get_entity(slug: str) -> EntityDetail:
     """One entity in full, including its patterns and definition text."""
-    _require_store()
+    if not _store_enabled():
+        for row in _seed():
+            if row["slug"] == slug:
+                return EntityDetail(**row)
+        raise HTTPException(status_code=404, detail=f"no entity '{slug}'")
     return EntityDetail(**_row(slug))
 
 
@@ -176,7 +250,11 @@ async def patch_entity(slug: str, body: EntityPatch) -> EntityDetail:
 @router.get("/entities/{slug}/revisions", response_model=list[RevisionEntry])
 async def entity_revisions(slug: str, limit: int = Query(100, le=1000)) -> list[RevisionEntry]:
     """The edit history for one entity, newest first."""
-    _require_store()
+    # Without a store there have been no runtime edits, so the honest answer
+    # is an empty history -- not a 503, which the portal would show as an
+    # error beside a definition that is perfectly readable.
+    if not _store_enabled():
+        return []
     from sqlalchemy import text
 
     from app.db.session import session_scope

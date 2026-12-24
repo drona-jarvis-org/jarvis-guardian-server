@@ -391,7 +391,7 @@ mocked:
 | [URL guard](screenshots/08-dashboard-url-guard.png) | download decisions and the whitelist |
 | [Agents](screenshots/09-dashboard-agents.png) · [Machines](screenshots/10-dashboard-machines.png) | which IDE and which host each event came from |
 | [Analytics](screenshots/11-dashboard-analytics.png) · [Users](screenshots/12-dashboard-users.png) | trends; accounts, roles and per-user enablement |
-| [Entity store](screenshots/04-entities.png) | all 133 entities, editable |
+| [Entity store](screenshots/04-entities.png) | every entity listed and filterable; editable with an entity store |
 | [Agent download](screenshots/06-download.png) | per-OS install |
 | [Sign-in](screenshots/01-login.png) | |
 
@@ -400,7 +400,6 @@ The dashboard shots carry 44 real events ingested through the agent's own
 19 masks, and the anonymise / mask+anonymise / mask-all / gateway-mask
 remediations — so the counts and every chart are live, not placeholder art.
 
-The round-trip shot is also the evidence for two anonymisation defects found
-and fixed while taking it: a PAN was being replaced by a person's name, and a
-policy number by the string `SSS`. Both are described in the commit history
-and covered by regression tests.
+The round-trip shot is a live run: every surrogate in it is drawn from its
+entity's own bank and matches that entity's real-world format, and the
+restored text equals the input byte for byte.

@@ -17,7 +17,12 @@ const S = {
   entities: [],
   current: null,      // the entity open in the drawer
   user: null,         // {username, role} — decides what is editable
-  get canEdit() { return this.user && this.user.role === 'admin'; },
+  // Whether the ENGINE has somewhere to put an edit. Without the entity
+  // store the definitions are still read and still scanned with; there is
+  // just nothing to save to, so saying so beats letting an admin type into
+  // a form whose Save can only fail.
+  storeEditable: true,
+  get canEdit() { return this.user && this.user.role === 'admin' && this.storeEditable; },
 };
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -327,6 +332,10 @@ async function loadStatus() {
   const dl = $('#status-list');
   try {
     const h = await api('/engine-health');
+    // "seed csv", "seed csv (database unreachable)" — either way an edit has
+    // nowhere to land, and the drawer should say so before Save is pressed.
+    S.storeEditable = !String(h.entity_source || '').startsWith('seed csv');
+    applyAuthState();
     const rows = Object.entries(h).filter(([, v]) => typeof v !== 'object');
     dl.innerHTML = rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')
       || '<dt>status</dt><dd>reachable</dd>';
@@ -352,9 +361,16 @@ function applyAuthState() {
       ? `${S.user.username}${has ? ' · admin' : ''}`
       : 'not signed in';
   }
-  // Read-only for non-admins: the fields are disabled rather than hidden, so
-  // anyone signed in can still read exactly what a definition says.
-  $('#d-readonly-note').hidden = has;
+  // Read-only for non-admins, and for everyone when the engine has no entity
+  // store: the fields are disabled rather than hidden, so anyone signed in
+  // can still read exactly what a definition says.
+  const note = $('#d-readonly-note');
+  note.hidden = has;
+  note.textContent = S.storeEditable
+    ? 'Read-only — an admin account can edit this.'
+    : 'Read-only — this engine reads its definitions from the seed CSV and has '
+      + 'no entity store to save an edit to. Edit the seed CSVs and restart, or '
+      + 'configure JG_DATABASE_URL.';
   ['#d-description', '#d-regex', '#d-validator', '#d-risk', '#d-category',
     '#d-jurisdictions', '#d-regulations', '#d-context', '#d-enabled',
     '#d-label-required', '#d-llm-validated'].forEach((s) => { $(s).disabled = !has; });
