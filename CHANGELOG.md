@@ -4,6 +4,69 @@ All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.0] — 2026-12-24
+
+Measurement, and the two defects it found. Every precision backend and the
+Seclore NER checkpoints were run through the real pipeline on a GPU host
+rather than described, and the anonymiser was caught producing values that
+were not the entity they replaced.
+
+### Fixed
+
+- **A PAN was anonymised to a person's name.** The mapping is keyed by value,
+  because de-anonymisation is a string replacement, but two layers routinely
+  claim the same literal under different types — regex reads `ABCDE1234F` as a
+  `pan`, the NER layer reads it as a `person_name`. Last writer won, so
+  `"Her PAN is ABCDE1234F"` came back `"Her PAN is Hannah Deshpande"`. It only
+  misfired when the text held no real name, which is why it survived casual
+  testing. The type whose regex matches the value now wins.
+- **A policy number was anonymised to `SSS`.** Context-anchored patterns are
+  written `(?i:keyword)[\s\S]{0,60}?VALUE`; the keyword group was stripped
+  before generating a surrogate but the gap was not, and to a class expander
+  `[\s\S]` is a set containing the literal `S`.
+- **The `llm` precision backend rejected conforming candidates.** It alone
+  required `bucket` and `evidence`, where the documented contract is value and
+  type. The `KeyError` was swallowed per call, so the backend scored 0/10 with
+  every case "undecided" and looked like a bad model rather than a bad call.
+
+### Changed
+
+- **`precision.backend` now defaults to `kev`** (kev v9,
+  `seclore-decision-model-1`). On a ten-case probe it is the only *local*
+  backend that never rejected a real value — `nli` rejects one, `laya` three.
+  kev answers over HTTP, so when no kev server is reachable the pipeline falls
+  back to `llm` if that layer is enabled and to `nli` otherwise, logging which
+  it took.
+- `allow_downgrade` stays `false`, now with the measurement behind it:
+  adjudication lifts precision 0.437 → 0.628 but drops recall 1.000 → 0.732,
+  ending below the plain baseline.
+
+### Added
+
+- **The Seclore checkpoints are named in `config.yml`** — six NER slots, the
+  kev model and the NLI model. All ship `enabled: false`, because the repos
+  are gated and a slot that cannot pull its weights fails at startup for
+  everyone without access.
+- `labels:` accepts `pattern` and `contextual` beside `taxonomy`, routing each
+  model to the half of the taxonomy it was trained on. **Opt-in, because it
+  measured worse**: splitting on "has a regex" gives 117 labels against 16 and
+  raised false positives 75%. The split worth having is semantic, not
+  structural.
+- `docs/bench/` — the per-entity tables behind every number.
+- `docs/screenshots/` — every control-plane screen, captured at 2× against a
+  live engine, the dashboards carrying 44 real events across Claude Code,
+  Cursor and Codex CLI.
+
+### Measured
+
+| | |
+|---|---|
+| Precision backends | `llm` 10/10 · `kev` v9 7/10 · `nli`-large 7/10 · `nli`-base 5/10 · `laya` 4/10 |
+| Gold tier, baseline | P 0.667 · R 0.948 · F1 0.783 |
+| Gold tier, + NER ensemble | P 0.437 · **R 1.000** · F1 0.608, all 51 entities covered |
+| API surface | 25 passed, 0 failed |
+| PII round trip | 14 types found, 13 replaced, 11 restored, byte-exact |
+
 ## [2.4.0] — 2026-12-23
 
 One pipeline. The credential gate was a second detector with its own regexes,
