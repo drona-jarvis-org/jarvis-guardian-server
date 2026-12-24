@@ -21,6 +21,7 @@ import pytest
 
 from app.core.entity_taxonomy import TAXONOMY, TAXONOMY_BY_SLUG
 from app.pipeline import anonymisation, regex_bank, surrogates
+from tests import slugs
 
 # ── Generation ───────────────────────────────────────────────────────────────
 
@@ -32,20 +33,22 @@ def test_every_entity_in_the_taxonomy_can_be_given_a_bank():
 
 
 def test_generated_values_are_distinct_within_a_bank():
-    for slug in ("payment_card", "email", "pan"):
+    for concept in ("card", "email", "pan"):
+        slug = slugs.require(concept)
         values, _ = surrogates.generate(TAXONOMY_BY_SLUG[slug], 12, seed="t")
         assert len(set(values)) == len(values)
 
 
 def test_a_seed_makes_banks_reproducible():
-    entry = TAXONOMY_BY_SLUG["payment_card"]
+    entry = TAXONOMY_BY_SLUG[slugs.require("card")]
     assert surrogates.generate(entry, 6, seed="abc")[0] == \
            surrogates.generate(entry, 6, seed="abc")[0]
 
 
-@pytest.mark.parametrize("slug", ["payment_card", "pan", "aadhaar_number", "email"])
-def test_surrogates_pass_the_entitys_own_detection_rule(slug):
+@pytest.mark.parametrize("concept", ["card", "pan", "aadhaar", "email"])
+def test_surrogates_pass_the_entitys_own_detection_rule(concept):
     """The strongest statement available: the detector itself accepts them."""
+    slug = slugs.with_regex(concept)
     values, how = surrogates.generate(TAXONOMY_BY_SLUG[slug], 8, seed="t")
     assert how == "value"
     for value in values:
@@ -53,22 +56,40 @@ def test_surrogates_pass_the_entitys_own_detection_rule(slug):
 
 
 def test_card_surrogates_carry_a_valid_luhn_check_digit():
-    values, _ = surrogates.generate(TAXONOMY_BY_SLUG["payment_card"], 10, seed="t")
+    """Through the RESOLVED validator, which is what the pipeline runs.
+
+    Calling the bare checksum here asserted a contract the product does not
+    have: a card is written in groups ("4111 1111 1111 1111"), so the digits
+    have to be gathered before Luhn sees them, and a masked card
+    ("4111 **** **** 1111") has no check digit to verify at all. Both rules
+    live in _resolve_validator; a test that reimplements them tests itself.
+    """
+    entry = TAXONOMY_BY_SLUG[slugs.require("card")]
+    check = regex_bank._resolve_validator(entry.pattern.validator, entry.pattern.regex)
+    values, _ = surrogates.generate(entry, 10, seed="t")
+    assert values
     for value in values:
-        assert regex_bank._luhn_ok(value), f"{value} fails Luhn"
+        assert check(value), f"{value} fails Luhn"
 
 
 def test_aadhaar_surrogates_carry_a_valid_verhoeff_check_digit():
-    values, _ = surrogates.generate(TAXONOMY_BY_SLUG["aadhaar_number"], 10, seed="t")
+    """Same: an Aadhaar is printed 4-4-4 and Verhoeff must see through it."""
+    entry = TAXONOMY_BY_SLUG[slugs.require("aadhaar")]
+    check = regex_bank._resolve_validator(entry.pattern.validator, entry.pattern.regex)
+    values, _ = surrogates.generate(entry, 10, seed="t")
+    assert values
     for value in values:
-        assert regex_bank.verhoeff_ok(value), f"{value} fails Verhoeff"
+        assert check(value), f"{value} fails Verhoeff"
 
 
 def test_generate_reports_how_it_verified_rather_than_a_bare_boolean():
     """Most rules need context to fire, so most banks are honestly unchecked.
     The caller has to be able to tell the difference."""
-    assert surrogates.generate(TAXONOMY_BY_SLUG["payment_card"], 4, seed="t")[1] == "value"
-    assert surrogates.generate(TAXONOMY_BY_SLUG["cvv"], 4, seed="t")[1] in (
+    card = TAXONOMY_BY_SLUG[slugs.require("card")]
+    assert surrogates.generate(card, 4, seed="t")[1] == "value"
+    # An entity whose rule needs surrounding context to fire at all.
+    contextual = next(e for e in TAXONOMY if e.pattern and e.pattern.label_required)
+    assert surrogates.generate(contextual, 4, seed="t")[1] in (
         "value", "context", "unverified")
 
 
@@ -99,7 +120,8 @@ def test_a_value_group_is_preferred_over_the_whole_pattern():
 
 
 def test_digit_shaped_entities_generate_digits():
-    values, _ = surrogates.generate(TAXONOMY_BY_SLUG["bank_account"], 6, seed="t")
+    entry = TAXONOMY_BY_SLUG[slugs.require("bank_account")]
+    values, _ = surrogates.generate(entry, 6, seed="t")
     assert all(v.isdigit() for v in values), values
 
 

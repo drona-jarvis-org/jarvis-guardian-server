@@ -6,7 +6,7 @@ air-gapped install.
 > **What is verified, and what is not.**
 >
 > *Verified by running it:* both tiers brought up together against a live
-> Postgres 14, the engine seeded with all 133 entities, the control plane
+> Postgres 14, the engine seeded with all 89 entities, the control plane
 > registered with it, and then — through the real HTTP endpoints — detection,
 > the anonymise → de-anonymise round trip, the URL guard's allow and block
 > decisions, the masking gateway end to end on a token-split SSE stream, and

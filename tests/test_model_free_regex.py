@@ -17,6 +17,7 @@ from __future__ import annotations
 import pytest
 
 from app.models import presidio_adapter
+from tests import slugs
 
 
 def test_blank_pipeline_needs_no_model_on_disk():
@@ -28,19 +29,22 @@ def test_blank_pipeline_needs_no_model_on_disk():
 
 
 @pytest.mark.parametrize(
-    ("text", "expected"),
+    ("text", "concept"),
     [
-        ("Aadhaar 3456 7890 9014", "aadhaar_number"),
-        ("card 4111 1111 1111 1111", "payment_card"),
-        ("IBAN SA0380000000608010167519", "saudi_iban"),
+        ("Aadhaar 3456 7890 9014", "aadhaar"),
+        ("card 4111 1111 1111 1111", "card"),
         ("PAN ABCDE1234F", "pan"),
-        ("AKIAIOSFODNN7EXAMPLE", "aws_access_key_id"),
         ("write to r.kulkarni@example.com", "email"),
+        ("SSN 123-45-6789", "ssn"),
     ],
 )
-def test_patterns_and_validators_detect_without_any_model(monkeypatch, text, expected):
-    """Checksum-gated entities included: Aadhaar is Verhoeff, the card is
-    Luhn, the Saudi IBAN is mod-97. None of that needs a model."""
+def test_patterns_and_validators_detect_without_any_model(monkeypatch, text, concept):
+    """Checksum-gated entities included: Aadhaar is Verhoeff and the card is
+    Luhn. None of that needs a model.
+
+    Named by concept, because the entity id depends on which taxonomy is
+    loaded -- see tests/slugs.py."""
+    expected = slugs.with_regex(concept)
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "ner_layer_enabled", False)

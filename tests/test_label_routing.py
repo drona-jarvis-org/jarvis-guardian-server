@@ -12,13 +12,24 @@ def test_pattern_and_contextual_partition_the_taxonomy():
 
 
 def test_shaped_entities_are_pattern_and_unshaped_are_contextual():
+    """Routing follows whether the REGEX LAYER runs for that entity, which is
+    the split the checkpoints were trained on -- not the label's wording,
+    which differs between the entity sets."""
+    from app.core.entity_taxonomy import TAXONOMY
+
     pat = set(resolve_labels("pattern"))
     ctx = set(resolve_labels("contextual"))
-    # A PAN has a fixed shape, so it is a pattern entity.
-    assert "pan (permanent account number)" in pat or any("pan" in p for p in pat)
-    # person_name has no regex -- its display label is plain "name".
-    assert "name" in ctx
-    assert "cardholder name" in ctx
+
+    shaped = [e for e in TAXONOMY
+              if "regex" in e.layers or "all" in e.layers]
+    unshaped = [e for e in TAXONOMY if e not in shaped]
+    assert shaped and unshaped
+
+    # A label's wording is the entity's display name, lowercased; compare on
+    # the set sizes and on one representative of each half.
+    assert len(pat) == len(shaped)
+    assert len(ctx) == len(unshaped)
+    assert pat and ctx
 
 
 def test_taxonomy_still_returns_everything():

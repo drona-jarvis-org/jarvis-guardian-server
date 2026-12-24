@@ -305,10 +305,21 @@ pool_ttl_seconds: ${JG_POOL_TTL_SECONDS:-86400}
 # ── Guardian: credential/secret gate (/api/v1/guardian/{scan,extract,mask}) ──
 # A VIEW over the pipeline above, not a second detector. The gate runs the
 # same layers everything else runs and blocks on findings whose entity
-# category is listed here. The shipped taxonomy classifies 14 entities as
-# `secret` — passwords, API keys, AWS/Azure/GCP keys, JWTs, private keys,
-# connection strings — so "what counts as a credential" is edited in the
+# category is listed here, so "what counts as a credential" is edited in the
 # entity store, where it is audited, rather than in a detector of its own.
+#
+# READ THIS BEFORE RELYING ON THE GATE. The shipped default taxonomy is the
+# 89-entity trained list: personal, health and payment-card data for India
+# and the USA. It has NO `secret` category, so with it loaded this gate is
+# enabled and blocks nothing — no AWS key, bearer token or password is held
+# back. /health reports that as `degraded` rather than letting it pass
+# unnoticed. To get credential blocking, load the broader entity set, which
+# classifies 14 entities as `secret` (passwords, API keys, AWS/Azure/GCP
+# keys, JWTs, private keys, connection strings):
+#
+#     JG_TAXONOMY_DIR=config/entities
+#
+# or point `categories` below at a category this taxonomy does use.
 #
 # It used to have its own regex bank, its own prompt and its own LangGraph.
 # Those could not see the `secret` entities at all, its entity pass blocked

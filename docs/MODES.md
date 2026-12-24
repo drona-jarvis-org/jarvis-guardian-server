@@ -9,8 +9,8 @@ first:
 | **Mode 2 — `llm`** (alias `llm-only`) | an SLM or LLM via Bedrock, LiteLLM, vLLM or Ollama — no NER models at all | scanned text → your model |
 | *variant — `regex`* | nothing: patterns and checksums alone | never |
 
-Both modes stand on the same deterministic floor: of the 133 entity
-definitions, 117 carry a pattern and 8 of those are checksum-verified rather
+Both modes stand on the same deterministic floor: of the 89 entity
+definitions, 58 carry a pattern and 3 of those are checksum-verified rather
 than matched on shape alone. The rest — names, addresses, free-text
 identifiers — are what the model layers exist for, which is why `regex` mode
 finds fewer of them and says so. What differs between the modes is what votes
@@ -86,7 +86,7 @@ explainable: *this matched `saudi_iban`, and the mod-97 check passed*. That
 property is worth more than recall in an audit context, and it is the right
 mode for a high-throughput pre-filter.
 
-It will not find anything without a pattern. 16 of the 133 shipped entities
+It will not find anything without a pattern. 31 of the 89 shipped entities
 have none, because a regex for a person's name either misses most real names
 or matches constantly.
 
@@ -168,7 +168,7 @@ scan returns less than expected:
   "llm_layer": false, "precision_control": true, "device": "cpu",
   "precision": { "backend": "nli", "usable": true, "leaves_host": false,
                  "can_drop_findings": false },
-  "entities": 133 }
+  "entities": 89 }
 ```
 
 ---

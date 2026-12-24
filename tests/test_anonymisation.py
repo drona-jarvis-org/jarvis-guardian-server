@@ -9,14 +9,16 @@ def test_a_pan_is_not_given_a_person_name_when_ner_also_claims_it():
     "Her PAN is Hannah Deshpande".
     """
     from app.pipeline.anonymisation import resolve_by_value
+    from tests import slugs
 
+    pan = slugs.with_regex("pan")
     entities = [
-        {"value": "ABCDE1234F", "type": "pan"},
+        {"value": "ABCDE1234F", "type": pan},
         {"value": "ABCDE1234F", "type": "person_name"},
     ]
-    assert [e["type"] for e in resolve_by_value(entities)] == ["pan"]
+    assert [e["type"] for e in resolve_by_value(entities)] == [pan]
     # ...and in the other order, so it is evidence deciding, not position.
-    assert [e["type"] for e in resolve_by_value(entities[::-1])] == ["pan"]
+    assert [e["type"] for e in resolve_by_value(entities[::-1])] == [pan]
 
 
 def test_a_real_name_still_resolves_to_person_name():

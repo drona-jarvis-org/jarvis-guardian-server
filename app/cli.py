@@ -30,7 +30,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 # trained 89-entity set while `seed`, `reseed` and the portal's "restore the
 # shipped definition" button all read config/entities/ -- so a reset wrote a
 # definition from a taxonomy that was not loaded.
-SEED_DIR = Path(os.environ.get("JG_TAXONOMY_DIR", _ROOT / "config" / "entities"))
+SEED_DIR = Path(os.environ.get("JG_TAXONOMY_DIR", _ROOT / "config" / "entities_trained"))
 
 # Written by seed/reseed; every other column falls back to the table default.
 _COLUMNS = (

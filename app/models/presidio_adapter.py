@@ -357,6 +357,34 @@ def _looks_like_a_filename(value: str) -> bool:
 _HOSTLIKE_TYPES = {"url", "domain_name"}
 
 
+def consulted_entities() -> list[str]:
+    """The labels actually asked of Presidio, for the taxonomy now loaded.
+
+    prompts.PRESIDIO_ENTITIES names every built-in recognizer worth running
+    against the broadest taxonomy -- Italian, Polish and Finnish national
+    identifiers among them. A taxonomy that defines only Indian and US
+    entities cannot TYPE those: they normalise to reference_id, so running
+    the recognizer costs time and returns a finding whose type says nothing.
+    Asking only for what can be typed keeps the two in step whichever entity
+    set is loaded.
+
+    Our own taxonomy-driven recognizers are registered under their slugs and
+    always survive the filter, because a slug normalises to itself.
+    """
+    from app.pipeline.entity_types import REFERENCE_ID, normalize_type
+
+    # The taxonomy half is read LIVE rather than from prompts, whose constant
+    # is computed at import: an entity added in the portal is registered as a
+    # recognizer by _build_recognizers(), and Presidio's `entities=` filter
+    # would then exclude it from running at all -- registered and silently
+    # never consulted, which looks exactly like an entity nobody matches.
+    slugs = [e.slug for e in TAXONOMY if e.pattern is not None]
+    if AADHAAR_SLUG in REGEX_BANK and AADHAAR_SLUG not in slugs:
+        slugs.append(AADHAAR_SLUG)
+    builtins = [n for n in prompts.PRESIDIO_ENTITIES if n.isupper()]
+    return slugs + [n for n in builtins if normalize_type(n) != REFERENCE_ID]
+
+
 def predict(text: str) -> tuple[list[EntityHit], list[EntityHit]]:
     """Run Presidio once and split the results into (regex_hits, ner_hits) by
     recognizer type. Never raises -- returns ([], []) on failure.
@@ -373,7 +401,7 @@ def predict(text: str) -> tuple[list[EntityHit], list[EntityHit]]:
     started = log_slm_request("presidio", text)
     try:
         results = _analyzer.analyze(
-            text=text, entities=prompts.PRESIDIO_ENTITIES, language="en",
+            text=text, entities=consulted_entities(), language="en",
             score_threshold=settings.presidio.score_threshold,
         )
     except Exception as exc:

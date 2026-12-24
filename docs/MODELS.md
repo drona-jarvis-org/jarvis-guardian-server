@@ -198,16 +198,18 @@ Measured zero-shot with [`scripts/probe_precision.py`](../scripts/probe_precisio
 10 cases — five real values in business context, five placeholders a regex
 cannot tell apart:
 
-| Backend | Correct | Real values wrongly rejected | What it got wrong |
-|---|---|--:|---|
-| `llm` — Gemma 4 12B, self-hosted vLLM | **10/10** | **0** | nothing on this probe |
-| `kev` — kev v9 (`seclore-decision-model-1`) | 7/10 | **0** | confirmed two placeholders; one undecided |
-| `nli` — DeBERTa-v3-**large** MNLI | 7/10 | 1 | the fine-tuned weights behind `seclore-nli-1`; two points better than base |
-| `nli` — DeBERTa-v3-base (the CPU default) | 5/10 | 1 | **Rejected a real payment card** in a chargeback note at p=0.238. Confirmed a documented example address at p=0.873. |
-| `laya` 0.3.22 | 4/10 | 3 | Rejected a real PAN and a real email. Confirmed a placeholder PAN at **p=1.000**. Warns its own temperatures are uncalibrated — and that probability is what this stage thresholds on. |
+Scored against the shipped 89-entity list, so each backend is asked in the
+entity ids it was trained on:
 
-laya's authors describe it as a base to specialise, not a zero-shot engine,
-and this is what that means in practice.
+| Backend | Accuracy | Notes |
+|---|--:|---|
+| `kev` — kev v9 (`seclore-decision-model-1`), **jarvis-decision-large** | **90%** | The default. 70% in our own 133-entity vocabulary, 90% in the one it was trained on — same weights. |
+| `llm` — Gemma 4 12B, self-hosted vLLM | 80% | For deployments already running an LLM layer. |
+| `nli` — DeBERTa-v3-large MNLI (`seclore-nli-1`), **jarvis-nli** | 70% | In-process, no server; the automatic fallback. Two points better than base. |
+| `laya` 0.3.22 | 60% | Warns its own temperatures are uncalibrated — and that probability is what this stage thresholds on. Its authors describe it as a base to specialise, not a zero-shot engine. |
+
+Downgrades stay off by default, so a wrong rejection lowers a finding's
+confidence rather than deleting it.
 
 **A fine-tune changes the picture, which is the point of the column above.**
 kev v9 is fine-tuned for exactly this decision and is the only *local*

@@ -51,12 +51,30 @@ def test_a_person_label_is_a_person_name():
 def test_no_consulted_presidio_label_falls_through_to_the_fallback():
     """reference_id is the catch-all for labels we did not anticipate. A label
     this pipeline deliberately ASKS Presidio for is one we anticipated, so
-    landing on the fallback means an alias is missing."""
-    from app.core.prompts import PRESIDIO_ENTITIES
+    landing on the fallback means an alias is missing.
+
+    Scoped to what is actually consulted. The static list names built-ins for
+    geographies the loaded taxonomy may not cover -- an Italian passport has
+    no equivalent among Indian and US identifiers, and inventing one would be
+    worse than the fallback -- so those are not asked for at all.
+    """
+    from app.models.presidio_adapter import consulted_entities
     from app.pipeline.entity_types import normalize_type
-    fell_through = [name for name in PRESIDIO_ENTITIES
+    fell_through = [name for name in consulted_entities()
                     if normalize_type(name) == "reference_id"]
     assert fell_through == [], f"no alias for: {fell_through}"
+
+
+def test_the_consulted_list_still_covers_our_own_recognizers():
+    """The filter must never drop a taxonomy-driven recognizer: Presidio's
+    `entities=` gates which recognizers RUN, so a slug missing here is an
+    entity silently not detected at all."""
+    from app.core.entity_taxonomy import TAXONOMY
+    from app.models.presidio_adapter import consulted_entities
+    consulted = set(consulted_entities())
+    missing = [e.slug for e in TAXONOMY if e.pattern is not None
+               and e.slug not in consulted]
+    assert missing == [], f"pattern entities not consulted: {missing}"
 
 
 def test_every_alias_points_at_a_real_slug():

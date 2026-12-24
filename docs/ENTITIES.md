@@ -2,7 +2,7 @@
 
 # Entities
 
-Jarvis Guardian ships **133 entity definitions**. Each one carries a written definition, zero or more regex patterns, an optional checksum validator, and a classification used for compliance reporting.
+Jarvis Guardian ships **89 entity definitions**. Each one carries a written definition, zero or more regex patterns, an optional checksum validator, and a classification used for compliance reporting.
 
 Every field below is editable at runtime in the portal or over the API, and each change is recorded with its previous value. See [MODES.md](MODES.md) for which detection layers use which field.
 
@@ -10,33 +10,77 @@ Every field below is editable at runtime in the portal or over the API, and each
 
 | Jurisdiction | Entities |
 |---|---|
-| Global (`GLOBAL`) | 105 |
-| India (`IN`) | 11 |
-| United States (`US`) | 8 |
-| Saudi Arabia (`SA`) | 8 |
-| European Union (`EU`) | 1 |
+| India (`India`) | 75 |
+|  USA (` USA`) | 58 |
+| USA (`USA`) | 14 |
 
 | Category | Entities |
 |---|---|
-| Personal data (PII) (`pii`) | 34 |
-| Financial (`financial`) | 22 |
-| Technical and device (`technical`) | 21 |
-| Secrets and credentials (`secret`) | 14 |
-| Health data (PHI) (`phi`) | 13 |
-| Legal and regulated (`legal`) | 13 |
-| Business and proprietary (`business`) | 9 |
+| Personal data (PII) (`pii`) | 60 |
+| Health data (PHI) (`phi`) | 22 |
 | Payment card data (PCI) (`pci`) | 7 |
 
 | Regulation | Entities mapped |
 |---|---|
-| EU — General Data Protection Regulation (`GDPR`) | 40 |
-| India — Digital Personal Data Protection Act, 2023 (`DPDPA`) | 32 |
-| California — CCPA/CPRA (`CCPA`) | 20 |
-| United States — HIPAA (`HIPAA`) | 20 |
-| Saudi Arabia — Personal Data Protection Law (M/19) (`PDPL`) | 20 |
-| Payment Card Industry Data Security Standard (`PCI-DSS`) | 7 |
-| United States — Sarbanes-Oxley (`SOX`) | 4 |
-| United States — International Traffic in Arms Regulations (`ITAR`) | 2 |
+| NIST SP 800-122; India DPDP Act 2023 (`NIST SP 800-122; India DPDP Act 2023`) | 8 |
+| NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(R) (`NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(R)`) | 4 |
+| NIST SP 800-122 (`NIST SP 800-122`) | 4 |
+| PCI DSS v4.0.1 CHD (`PCI DSS v4.0.1 CHD`) | 3 |
+| PCI DSS v4.0.1 SAD Req 3.3 (`PCI DSS v4.0.1 SAD Req 3.3`) | 3 |
+| NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(M) (`NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(M)`) | 3 |
+| HIPAA PHI 45 CFR 160.103; India IT (SPDI) Rules 2011 R3(v) (`HIPAA PHI 45 CFR 160.103; India IT (SPDI) Rules 2011 R3(v)`) | 3 |
+| India DPDP Act 2023 (`India DPDP Act 2023`) | 3 |
+| India DPDP Act 2023; ABDM Health Data Mgmt Policy (`India DPDP Act 2023; ABDM Health Data Mgmt Policy`) | 2 |
+| HIPAA PHI 45 CFR 160.103; India IT (SPDI) Rules 2011 R3(iii) (`HIPAA PHI 45 CFR 160.103; India IT (SPDI) Rules 2011 R3(iii)`) | 2 |
+| NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(K) (`NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(K)`) | 2 |
+| NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(B) (`NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(B)`) | 2 |
+| NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(B); India DPDP Act 2023 (`NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(B); India DPDP Act 2023`) | 2 |
+| HIPAA 45 CFR 162.1002 (`HIPAA 45 CFR 162.1002`) | 2 |
+| NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(L) (`NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(L)`) | 2 |
+| India DPDP Act 2023; Aadhaar Act 2016; NIST SP 800-122 (`India DPDP Act 2023; Aadhaar Act 2016; NIST SP 800-122`) | 1 |
+| India DPDP Act 2023; Aadhaar Act 2016 (`India DPDP Act 2023; Aadhaar Act 2016`) | 1 |
+| HIPAA 45 CFR 164.514(b)(2)(i)(C) (`HIPAA 45 CFR 164.514(b)(2)(i)(C)`) | 1 |
+| NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(C) (`NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(C)`) | 1 |
+| NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(J); India IT (SPDI) Rules 2011 R3(ii) (`NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(J); India IT (SPDI) Rules 2011 R3(ii)`) | 1 |
+| NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(P); India IT (SPDI) Rules 2011 R3(vi) (`NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(P); India IT (SPDI) Rules 2011 R3(vi)`) | 1 |
+| India DPDP Act 2023; Constitution Art. 15/16 (`India DPDP Act 2023; Constitution Art. 15/16`) | 1 |
+| India DPDP Act 2023; PML Rules 2005 (`India DPDP Act 2023; PML Rules 2005`) | 1 |
+| NIST SP 800-122; FCRA (USA); CICRA 2005 (India) (`NIST SP 800-122; FCRA (USA); CICRA 2005 (India)`) | 1 |
+| NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(J)/(R) (`NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(J)/(R)`) | 1 |
+| NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(C); India DPDP Act 2023 (`NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(C); India DPDP Act 2023`) | 1 |
+| HIPAA 45 CFR 164.514(b)(2)(i)(K); 21 CFR 1301 (`HIPAA 45 CFR 164.514(b)(2)(i)(K); 21 CFR 1301`) | 1 |
+| HIPAA PHI; ADA (USA); RPwD Act 2016 (India) (`HIPAA PHI; ADA (USA); RPwD Act 2016 (India)`) | 1 |
+| NIST SP 800-122; FERPA (USA); India DPDP Act 2023 (`NIST SP 800-122; FERPA (USA); India DPDP Act 2023`) | 1 |
+| NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(F); India DPDP Act 2023 (`NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(F); India DPDP Act 2023`) | 1 |
+| HIPAA 45 CFR 164.514(b)(2)(i)(E) (`HIPAA 45 CFR 164.514(b)(2)(i)(E)`) | 1 |
+| NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(Q); India DPDP Act 2023 (`NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(Q); India DPDP Act 2023`) | 1 |
+| HIPAA 45 CFR 160.103; GINA (USA); India DPDP Act 2023 (`HIPAA 45 CFR 160.103; GINA (USA); India DPDP Act 2023`) | 1 |
+| India DPDP Act 2023; CGST Act 2017 (`India DPDP Act 2023; CGST Act 2017`) | 1 |
+| HIPAA 45 CFR 164.514(b)(2)(i)(I); IRDAI (India) (`HIPAA 45 CFR 164.514(b)(2)(i)(I); IRDAI (India)`) | 1 |
+| HIPAA 45 CFR 162.1002; India IT (SPDI) Rules 2011 R3(v) (`HIPAA 45 CFR 162.1002; India IT (SPDI) Rules 2011 R3(v)`) | 1 |
+| India DPDP Act 2023; Motor Vehicles Act 1988; NIST SP 800-122 (`India DPDP Act 2023; Motor Vehicles Act 1988; NIST SP 800-122`) | 1 |
+| India DPDP Act 2023; Passports Act 1967; NIST SP 800-122 (`India DPDP Act 2023; Passports Act 1967; NIST SP 800-122`) | 1 |
+| NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(R); IRS Pub 1915 (`NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(R); IRS Pub 1915`) | 1 |
+| NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(O); India DPDP Act 2023 (`NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(O); India DPDP Act 2023`) | 1 |
+| HIPAA 45 CFR 164.514(b)(2)(i)(I) (`HIPAA 45 CFR 164.514(b)(2)(i)(I)`) | 1 |
+| India DPDP Act 2023; NMC Act 2019 (`India DPDP Act 2023; NMC Act 2019`) | 1 |
+| HIPAA 45 CFR 164.514(b)(2)(i)(H); NIST SP 800-122; India IT (SPDI) Rules 2011 R3(v) (`HIPAA 45 CFR 164.514(b)(2)(i)(H); NIST SP 800-122; India IT (SPDI) Rules 2011 R3(v)`) | 1 |
+| HIPAA 45 CFR 164.514(b)(2)(i)(I); CMS MBI spec (`HIPAA 45 CFR 164.514(b)(2)(i)(I); CMS MBI spec`) | 1 |
+| HIPAA 164.508; 42 CFR Part 2; MHC Act 2017 (India) (`HIPAA 164.508; 42 CFR Part 2; MHC Act 2017 (India)`) | 1 |
+| NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(R); India DPDP Act 2023 (`NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(R); India DPDP Act 2023`) | 1 |
+| HIPAA 45 CFR 162.406 (`HIPAA 45 CFR 162.406`) | 1 |
+| PCI DSS v4.0.1 CHD; NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(J); India IT (SPDI) Rules 2011 R3(ii) (`PCI DSS v4.0.1 CHD; NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(J); India IT (SPDI) Rules 2011 R3(ii)`) | 1 |
+| India DPDP Act 2023; Income Tax Act 1961; NIST SP 800-122 (`India DPDP Act 2023; Income Tax Act 1961; NIST SP 800-122`) | 1 |
+| NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(A); India DPDP Act 2023 (`NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(A); India DPDP Act 2023`) | 1 |
+| NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(N) (`NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(N)`) | 1 |
+| NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(D); India DPDP Act 2023 (`NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(D); India DPDP Act 2023`) | 1 |
+| NIST SP 800-122; India IT (SPDI) Rules 2011 R3(ii) (`NIST SP 800-122; India IT (SPDI) Rules 2011 R3(ii)`) | 1 |
+| NIST SP 800-122; India IT (SPDI) Rules 2011 R3(iv) (`NIST SP 800-122; India IT (SPDI) Rules 2011 R3(iv)`) | 1 |
+| NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(G) (`NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(G)`) | 1 |
+| India DPDP Act 2023; India IT (SPDI) Rules 2011 R3(ii) (`India DPDP Act 2023; India IT (SPDI) Rules 2011 R3(ii)`) | 1 |
+| HIPAA PHI 45 CFR 160.103; India DPDP Act 2023 (`HIPAA PHI 45 CFR 160.103; India DPDP Act 2023`) | 1 |
+| NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(L); India DPDP Act 2023 (`NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(L); India DPDP Act 2023`) | 1 |
+| India DPDP Act 2023; NIST SP 800-122 (`India DPDP Act 2023; NIST SP 800-122`) | 1 |
 
 A mapping says this entity is the kind of data that regulation governs. It is a starting point for a control, not legal advice, and not a claim of compliance — see [COMPLIANCE.md](COMPLIANCE.md).
 
@@ -48,176 +92,105 @@ A mapping says this entity is the kind of data that regulation governs. It is a 
 
 | Entity | Slug | Jurisdiction | Regulations | Risk | Detection |
 |---|---|---|---|---|---|
-| Aadhaar Number | `aadhaar_number` | IN | DPDPA | critical | regex, `verhoeff`, NER, LLM |
-| Age | `age` | GLOBAL | GDPR,HIPAA | low | regex, NER, LLM |
-| Background Check Reference | `background_check_reference` | GLOBAL | GDPR,CCPA | medium | NER, LLM |
-| Chassis Number (VIN) | `chassis_vin` | GLOBAL | CCPA | medium | regex, NER, LLM |
-| CKYC Number (KIN) | `ckyc_number` | IN | DPDPA | high | regex, NER, LLM |
-| Date of Birth | `date_of_birth` | GLOBAL | GDPR,CCPA,DPDPA,PDPL,HIPAA | high | regex, NER, LLM |
-| Driving Licence Number | `driving_licence_number` | GLOBAL | GDPR,CCPA,DPDPA,PDPL | high | regex, NER, LLM |
-| Education Level | `education_level` | GLOBAL | GDPR | low | regex, NER, LLM |
-| Email Address | `email` | GLOBAL | GDPR,CCPA,DPDPA,PDPL,HIPAA | medium | regex, NER, LLM |
-| Employee ID | `employee_id` | GLOBAL | GDPR,DPDPA | medium | regex, NER, LLM |
-| Ethnic Group | `ethnic_group` | GLOBAL | GDPR,DPDPA,PDPL | high | regex, NER, LLM |
-| Fax Number | `fax_number` | GLOBAL | HIPAA | low | regex, NER, LLM |
-| Gender or Marital Status | `gender_marital_status` | GLOBAL | GDPR,DPDPA,PDPL | medium | regex, NER, LLM |
-| GPS Coordinates | `gps_coordinates` | GLOBAL | GDPR,CCPA,DPDPA | high | regex, NER, LLM |
-| Iqama Number (Saudi Residency Permit) | `saudi_iqama_number` | SA | PDPL | critical | regex, `luhn`, NER, LLM |
-| Name | `person_name` | GLOBAL | GDPR,CCPA,DPDPA,PDPL | medium | NER, LLM |
-| National Identity Number | `national_identity_number` | GLOBAL | GDPR,CCPA,DPDPA,PDPL | critical | regex, NER, LLM |
-| Nationality | `nationality` | GLOBAL | GDPR,DPDPA,PDPL | medium | regex, NER, LLM |
-| Nominee / Beneficiary Details | `nominee_beneficiary_details` | GLOBAL | GDPR,DPDPA | medium | NER, LLM |
-| PAN (Permanent Account Number) | `pan` | IN | DPDPA | high | regex, NER, LLM |
-| Passport Number | `passport_number` | GLOBAL | GDPR,CCPA,DPDPA,PDPL | high | regex, NER, LLM |
-| Phone Number | `phone_number` | GLOBAL | GDPR,CCPA,DPDPA,PDPL,HIPAA | medium | regex, NER, LLM |
-| Postal Address | `address` | GLOBAL | GDPR,CCPA,DPDPA,PDPL,HIPAA | high | regex, NER, LLM |
-| Resume or CV | `resume_or_cv` | GLOBAL | GDPR,DPDPA | medium | regex, NER, LLM |
-| Saudi Mobile Number | `saudi_mobile_number` | SA | PDPL | medium | regex, NER, LLM |
-| Saudi National ID | `saudi_national_id` | SA | PDPL | critical | regex, `luhn`, NER, LLM |
-| Saudi Passport Number | `saudi_passport_number` | SA | PDPL | high | regex, NER, LLM |
-| Saudi Unified National Number (700 Number) | `saudi_unified_national_number` | SA | PDPL | high | regex, LLM |
-| Social Security Number (SSN / SIN / NINO) | `ssn` | US | CCPA,HIPAA | critical | regex, NER, LLM |
-| State or Province Name | `state_or_province_name` | GLOBAL | HIPAA | low | NER, LLM |
-| Taxpayer Identification Number (TIN / EIN / VAT) | `tax_id` | GLOBAL | GDPR,CCPA,DPDPA | high | regex, NER, LLM |
-| UAN (EPF Universal Account Number) | `uan` | IN | DPDPA | high | regex, NER, LLM |
-| Vehicle Registration Number | `vehicle_registration_number` | GLOBAL | GDPR,CCPA,DPDPA | medium | regex, NER, LLM |
-| Voter ID (EPIC Number) | `voter_id` | IN | DPDPA | high | regex, NER, LLM |
-
-## Financial
-
-| Entity | Slug | Jurisdiction | Regulations | Risk | Detection |
-|---|---|---|---|---|---|
-| Bank Account Number | `bank_account` | GLOBAL | GDPR,CCPA,DPDPA,PDPL | critical | regex, NER, LLM |
-| Bank Routing Code (ABA / Sort Code) | `bank_routing_code` | US | CCPA | medium | regex, `aba`, NER, LLM |
-| Cheque Number | `cheque_number` | GLOBAL | — | medium | regex, NER, LLM |
-| Corporate Bank Name | `corporate_bank_name` | GLOBAL | — | low | NER, LLM |
-| Currency Amount | `currency_amount` | GLOBAL | — | low | regex, NER, LLM |
-| CUSIP | `cusip` | US | SOX | low | regex, NER, LLM |
-| Financial Balance | `financial_balance` | GLOBAL | — | medium | regex, NER, LLM |
-| GSTIN | `gstin` | IN | DPDPA | medium | regex, NER, LLM |
-| IBAN | `iban` | GLOBAL | GDPR,PDPL | critical | regex, `mod97`, NER, LLM |
-| IFSC Code | `ifsc_code` | IN | — | low | regex, NER, LLM |
-| Income | `income` | GLOBAL | GDPR,DPDPA | medium | regex, NER, LLM |
-| Invoice Details | `invoice_details` | GLOBAL | — | low | regex, NER, LLM |
-| ISIN | `isin` | GLOBAL | — | low | regex, NER, LLM |
-| Payment Method | `payment_method` | GLOBAL | — | medium | regex, NER, LLM |
-| Policy Number | `policy_number` | GLOBAL | — | medium | regex, NER, LLM |
-| Salary / CTC Amount | `salary_ctc_amount` | GLOBAL | GDPR,DPDPA | medium | NER, LLM |
-| Saudi IBAN | `saudi_iban` | SA | PDPL | critical | regex, `mod97`, LLM |
-| Saudi VAT Registration Number | `saudi_vat_number` | SA | — | medium | regex, LLM |
-| SWIFT / BIC Code | `swift_bic_code` | GLOBAL | — | low | regex, NER, LLM |
-| TAN (Tax Deduction Account Number) | `tan` | IN | DPDPA | medium | regex, NER, LLM |
-| Transaction Details | `transaction_details` | GLOBAL | — | medium | regex, NER, LLM |
-| UPI ID / VPA | `upi_vpa` | IN | DPDPA | high | regex, NER, LLM |
-
-## Technical and device
-
-| Entity | Slug | Jurisdiction | Regulations | Risk | Detection |
-|---|---|---|---|---|---|
-| Account ID | `account_id` | GLOBAL | — | medium | regex, NER, LLM |
-| Advertising ID | `advertising_id` | GLOBAL | GDPR,CCPA | medium | regex, NER, LLM |
-| Calendar Date | `calendar_date` | GLOBAL | — | low | regex, NER, LLM |
-| Database Backup | `database_backup` | GLOBAL | — | high | regex, NER, LLM |
-| Device Metrics | `device_metrics` | GLOBAL | — | low | NER, LLM |
-| Domain Name | `domain_name` | GLOBAL | — | low | regex, NER, LLM |
-| Electronic Serial Number (ESN) | `electronic_serial_number_esn` | GLOBAL | — | low | regex, NER, LLM |
-| HTTP Cookie | `http_cookie` | GLOBAL | GDPR | medium | regex, NER, LLM |
-| IMEI | `imei` | GLOBAL | GDPR,CCPA | medium | regex, NER, LLM |
-| Inactive Object | `inactive_object` | GLOBAL | — | low | regex, NER, LLM |
-| IPv4 Address | `ipv4_address` | GLOBAL | GDPR | medium | regex, NER, LLM |
-| IPv6 Address | `ipv6_address` | GLOBAL | GDPR | medium | regex, NER, LLM |
-| MAC Address | `mac_address` | GLOBAL | GDPR | medium | regex, NER, LLM |
-| Site ID | `site_id` | GLOBAL | — | low | regex, NER, LLM |
-| Storage Signed Policy Document | `storage_signed_policy_document` | GLOBAL | — | medium | regex, NER, LLM |
-| System Log | `system_log` | GLOBAL | — | low | regex, NER, LLM |
-| Time of Day | `time_of_day` | GLOBAL | — | low | regex, NER, LLM |
-| Toll-Free Phone Number | `toll_free_phone_number` | GLOBAL | — | low | regex, NER, LLM |
-| Unmodified Bucket | `unmodified_bucket` | GLOBAL | — | low | regex, NER, LLM |
-| URL | `url` | GLOBAL | — | low | regex, NER, LLM |
-| User Agent | `user_agent` | GLOBAL | — | low | regex, NER, LLM |
-
-## Secrets and credentials
-
-These are also what the **credential gate** (`/api/v1/guardian/*`) blocks on. It has no detection rules of its own: it runs the same pipeline as everything else and selects findings whose `category` is listed in `guardian.categories` (default `secret`). So adding an entity here, or changing one, changes what the gate blocks — and `guardian: {categories: [secret, pci]}` widens it to payment card data without touching any code.
-
-| Entity | Slug | Jurisdiction | Regulations | Risk | Detection |
-|---|---|---|---|---|---|
-| Account Password | `account_password` | GLOBAL | — | critical | regex, NER, LLM |
-| API Key / Client Secret | `api_key_client_secret` | GLOBAL | — | critical | regex, NER, LLM |
-| Authentication Token | `authentication_token` | GLOBAL | — | critical | regex, NER, LLM |
-| AWS Access Key ID | `aws_access_key_id` | GLOBAL | — | critical | regex, NER, LLM |
-| AWS Secret Access Key | `aws_secret_access_key` | GLOBAL | — | critical | regex, NER, LLM |
-| Azure Storage Credential | `azure_storage_credential` | GLOBAL | — | critical | regex, NER, LLM |
-| Basic Authentication Header | `basic_authentication_header` | GLOBAL | — | critical | regex, NER, LLM |
-| Database Connection String | `database_connection_string` | GLOBAL | — | critical | regex, NER, LLM |
-| GCP Service Account Key | `gcp_service_account_key` | GLOBAL | — | critical | regex, NER, LLM |
-| JWT Token | `jwt_token` | GLOBAL | — | critical | regex, NER, LLM |
-| One-Time Password or PIN | `otp_or_pin` | GLOBAL | — | critical | regex, NER, LLM |
-| Private Key Block | `private_key_block` | GLOBAL | — | critical | regex, NER, LLM |
-| Storage Signed URL | `storage_signed_url` | GLOBAL | — | high | regex, NER, LLM |
-| XSRF Token | `xsrf_token` | GLOBAL | — | medium | regex, NER, LLM |
+| Aadhaar Number | `in_aadhaar` | India | India DPDP Act 2023; Aadhaar Act 2016; NIST SP 800-122 | high | regex, `verhoeff`, NER, LLM |
+| Aadhaar Virtual ID (VID) | `in_aadhaar_vid` | India | India DPDP Act 2023; Aadhaar Act 2016 | high | regex, NER, LLM |
+| Age | `age` | India, USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(C) | medium | regex, NER, LLM |
+| Alien Registration Number (A-Number) | `us_alien_registration_number` | USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(R) | high | regex, NER, LLM |
+| Bank Account Number | `bank_account_number` | India, USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(J); India IT (SPDI) Rules 2011 R3(ii) | high | regex, NER, LLM |
+| Biometric Identifier | `biometric_identifier` | India, USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(P); India IT (SPDI) Rules 2011 R3(vi) | high | NER, LLM |
+| Caste / Social Category | `in_caste_category` | India | India DPDP Act 2023; Constitution Art. 15/16 | medium | NER, LLM |
+| Certificate / License Number | `professional_license_number` | India, USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(K) | high | NER, LLM |
+| City / District / State | `geo_subdivision` | India, USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(B) | medium | NER, LLM |
+| CKYC Identifier (KIN) | `in_ckyc_number` | India | India DPDP Act 2023; PML Rules 2005 | high | regex, NER, LLM |
+| Credit Score | `credit_score` | India, USA | NIST SP 800-122; FCRA (USA); CICRA 2005 (India) | medium | regex, NER, LLM |
+| Customer / Account ID | `customer_id` | India, USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(J)/(R) | medium | regex, NER, LLM |
+| Date of Birth | `date_of_birth` | India, USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(C); India DPDP Act 2023 | medium | regex, NER, LLM |
+| Device Identifier / Serial No. | `device_serial_number` | India, USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(M) | medium | regex, NER, LLM |
+| Education Details | `education_details` | India, USA | NIST SP 800-122; FERPA (USA); India DPDP Act 2023 | medium | regex, NER, LLM |
+| Email Address | `email_address` | India, USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(F); India DPDP Act 2023 | high | regex, NER, LLM |
+| Employee ID | `employee_id` | India, USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(R) | medium | regex, NER, LLM |
+| Employer Identification Number (EIN) | `us_ein` | USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(R) | medium | regex, NER, LLM |
+| Employer Name | `employer_name` | India, USA | NIST SP 800-122 | medium | NER, LLM |
+| Fax Number | `fax_number` | India, USA | HIPAA 45 CFR 164.514(b)(2)(i)(E) | high | regex, NER, LLM |
+| Full-Face Photograph | `full_face_photograph` | India, USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(Q); India DPDP Act 2023 | high | NER, LLM |
+| Gender / Sex | `gender` | India, USA | NIST SP 800-122; India DPDP Act 2023 | medium | NER, LLM |
+| Geolocation Coordinates | `geolocation` | India, USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(B); India DPDP Act 2023 | medium | regex, NER, LLM |
+| GSTIN | `in_gstin` | India | India DPDP Act 2023; CGST Act 2017 | medium | regex, NER, LLM |
+| IMEI Number | `imei_number` | India, USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(M) | medium | regex, NER, LLM |
+| Indian Driving Licence Number | `in_driving_licence` | India | India DPDP Act 2023; Motor Vehicles Act 1988; NIST SP 800-122 | high | regex, NER, LLM |
+| Indian Passport Number | `in_passport_number` | India | India DPDP Act 2023; Passports Act 1967; NIST SP 800-122 | high | regex, NER, LLM |
+| Individual Taxpayer ID Number (ITIN) | `us_itin` | USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(R); IRS Pub 1915 | high | regex, NER, LLM |
+| IP Address | `ip_address` | India, USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(O); India DPDP Act 2023 | medium | regex, NER, LLM |
+| Job Title / Designation | `job_title` | India, USA | NIST SP 800-122 | medium | NER, LLM |
+| MAC Address | `mac_address` | India, USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(M) | medium | regex, NER, LLM |
+| Marital Status | `marital_status` | India, USA | NIST SP 800-122; India DPDP Act 2023 | medium | NER, LLM |
+| Mobile Advertising / Cookie ID | `advertising_id` | India, USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(R); India DPDP Act 2023 | medium | regex, NER, LLM |
+| Nationality / Citizenship | `nationality` | India, USA | NIST SP 800-122; India DPDP Act 2023 | medium | regex, NER, LLM |
+| Permanent Account Number (PAN) | `in_pan` | India | India DPDP Act 2023; Income Tax Act 1961; NIST SP 800-122 | high | regex, NER, LLM |
+| Person Name | `person_name` | India, USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(A); India DPDP Act 2023 | high | NER, LLM |
+| Personal URL | `url_personal` | India, USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(N) | medium | regex, NER, LLM |
+| Phone Number | `phone_number` | India, USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(D); India DPDP Act 2023 | high | regex, NER, LLM |
+| PIN Code | `in_pin_code` | India | India DPDP Act 2023 | medium | regex, NER, LLM |
+| Place of Birth | `place_of_birth` | India, USA | NIST SP 800-122 | medium | NER, LLM |
+| Political Affiliation | `political_affiliation` | India, USA | NIST SP 800-122; India DPDP Act 2023 | medium | NER, LLM |
+| Postal Address | `postal_address` | India, USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(B); India DPDP Act 2023 | high | regex, NER, LLM |
+| Race / Ethnicity | `race_ethnicity` | India, USA | NIST SP 800-122; India DPDP Act 2023 | medium | regex, NER, LLM |
+| Ration Card Number | `in_ration_card` | India | India DPDP Act 2023 | high | NER, LLM |
+| Religion | `religion` | India, USA | NIST SP 800-122; India DPDP Act 2023 | medium | NER, LLM |
+| Salary / Income | `salary_income` | India, USA | NIST SP 800-122; India IT (SPDI) Rules 2011 R3(ii) | medium | NER, LLM |
+| Sexual Orientation | `sexual_orientation` | India, USA | NIST SP 800-122; India IT (SPDI) Rules 2011 R3(iv) | medium | NER, LLM |
+| Signature | `signature` | India, USA | NIST SP 800-122 | high | NER, LLM |
+| Social Media Handle | `social_media_handle` | India, USA | NIST SP 800-122; India DPDP Act 2023 | medium | regex, NER, LLM |
+| Social Security Number (SSN) | `us_ssn` | USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(G) | high | regex, NER, LLM |
+| Universal Account Number (UAN) | `in_uan` | India | India DPDP Act 2023 | high | regex, NER, LLM |
+| UPI ID (VPA) | `in_upi_id` | India | India DPDP Act 2023; India IT (SPDI) Rules 2011 R3(ii) | high | regex, NER, LLM |
+| US Driver's License / State ID | `us_drivers_license` | USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(K) | high | NER, LLM |
+| US License Plate Number | `us_license_plate` | USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(L) | medium | NER, LLM |
+| US Passport Number | `us_passport_number` | USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(R) | high | regex, NER, LLM |
+| Username / Login ID | `username` | India, USA | NIST SP 800-122; India DPDP Act 2023 | medium | NER, LLM |
+| Vehicle Identification No. (VIN) | `vehicle_identification_number` | India, USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(L) | medium | regex, NER, LLM |
+| Vehicle Registration Number | `in_vehicle_registration` | India | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(L); India DPDP Act 2023 | medium | regex, NER, LLM |
+| Voter ID (EPIC Number) | `in_voter_id` | India | India DPDP Act 2023; NIST SP 800-122 | high | regex, NER, LLM |
+| ZIP Code | `us_zip_code` | USA | NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(B) | medium | regex, NER, LLM |
 
 ## Health data (PHI)
 
 | Entity | Slug | Jurisdiction | Regulations | Risk | Detection |
 |---|---|---|---|---|---|
-| ABHA Number | `abha_number` | IN | DPDPA | critical | regex, NER, LLM |
-| Critical Illness or Cause of Death | `critical_illness_or_cod` | GLOBAL | HIPAA,GDPR | critical | NER, LLM |
-| Date of Death | `date_of_death` | GLOBAL | HIPAA,GDPR | medium | regex, NER, LLM |
-| DICOM Medical Image File | `dicom_medical_image_file` | GLOBAL | HIPAA | critical | regex, NER, LLM |
-| Drug Enforcement Administration (DEA) Number | `drug_enforcement_administration_dea_number` | US | HIPAA | high | regex, NER, LLM |
-| FDA Approved Prescription Drug Name | `fda_approved_prescription_drug_name` | GLOBAL | HIPAA | medium | NER, LLM |
-| Health Insurance Member ID | `health_insurance_member_id` | GLOBAL | HIPAA,GDPR,DPDPA | critical | regex, NER, LLM |
-| Health Vitals Measurement | `health_vitals` | GLOBAL | HIPAA,GDPR | high | regex, NER, LLM |
-| Medical Context | `medical_context` | GLOBAL | HIPAA | medium | NER, LLM |
-| Medical Diagnosis Code | `medical_diagnosis_code` | GLOBAL | HIPAA,GDPR | high | regex, NER, LLM |
-| Medical Record Number (MRN) | `medical_record_number` | GLOBAL | HIPAA,GDPR,DPDPA | critical | regex, NER, LLM |
-| Medication and Dosage | `medication_dosage` | GLOBAL | HIPAA,GDPR | high | regex, NER, LLM |
-| National Provider Identifier (NPI) | `national_provider_identifier_npi` | US | HIPAA | medium | regex, `luhn_npi`, NER, LLM |
-
-## Legal and regulated
-
-| Entity | Slug | Jurisdiction | Regulations | Risk | Detection |
-|---|---|---|---|---|---|
-| Blank Legal Form or Template | `blank_legal_form_or_template` | GLOBAL | — | low | NER, LLM |
-| CCPA Consumer Request | `ccpa_request` | US | CCPA | medium | NER, LLM |
-| CGP Controlled Goods Data | `cgp_controlled_goods_data` | GLOBAL | ITAR | critical | regex, NER, LLM |
-| Court Order, Ruling or Decision | `court_order_ruling_or_decision` | GLOBAL | — | high | regex, NER, LLM |
-| Finance Regulatory Document | `finance_regulatory_document` | GLOBAL | SOX | medium | NER, LLM |
-| GDPR Personal Data Reference | `gdpr_reference` | EU | GDPR | medium | regex, NER, LLM |
-| ITAR Controlled Technical Data | `itar_controlled_technical_data` | US | ITAR | critical | regex, NER, LLM |
-| Law Document | `law_document` | GLOBAL | — | low | regex, NER, LLM |
-| Legal Brief | `legal_brief` | GLOBAL | — | medium | NER, LLM |
-| Patent Document | `patent_document` | GLOBAL | — | high | regex, NER, LLM |
-| Pleading | `pleading` | GLOBAL | — | medium | regex, NER, LLM |
-| Police Case Reference | `police_case_reference` | GLOBAL | GDPR | high | regex, NER, LLM |
-| SEC Filing | `sec_filing` | US | SOX | high | regex, NER, LLM |
-
-## Business and proprietary
-
-| Entity | Slug | Jurisdiction | Regulations | Risk | Detection |
-|---|---|---|---|---|---|
-| Business Unit | `business_unit` | GLOBAL | — | low | regex, NER, LLM |
-| CIN (Corporate Identity Number) | `cin` | IN | — | low | regex, NER, LLM |
-| Corporate Financial Result | `corporate_financial_result` | GLOBAL | SOX | high | NER, LLM |
-| Crown Jewel System Data | `crown_jewel_system_data` | GLOBAL | — | critical | regex, NER, LLM |
-| Financial Metrics | `financial_metrics` | GLOBAL | — | low | regex, NER, LLM |
-| Order ID | `order_id` | GLOBAL | — | low | regex, NER, LLM |
-| Price | `price` | GLOBAL | — | low | regex, NER, LLM |
-| Saudi Commercial Registration (CR) Number | `saudi_commercial_registration` | SA | — | medium | regex, LLM |
-| Source Code | `source_code` | GLOBAL | — | high | regex, NER, LLM |
+| ABHA Address | `in_abha_address` | India | India DPDP Act 2023; ABDM Health Data Mgmt Policy | high | regex, NER, LLM |
+| ABHA Number | `in_abha_number` | India | India DPDP Act 2023; ABDM Health Data Mgmt Policy | high | regex, NER, LLM |
+| Admission / Discharge Date | `health_service_date` | India, USA | HIPAA 45 CFR 164.514(b)(2)(i)(C) | high | NER, LLM |
+| Blood Group | `blood_group` | India, USA | HIPAA PHI 45 CFR 160.103; India IT (SPDI) Rules 2011 R3(iii) | high | regex, NER, LLM |
+| DEA Registration Number | `us_dea_number` | USA | HIPAA 45 CFR 164.514(b)(2)(i)(K); 21 CFR 1301 | high | regex, NER, LLM |
+| Disability Status | `disability_status` | India, USA | HIPAA PHI; ADA (USA); RPwD Act 2016 (India) | high | NER, LLM |
+| Genetic Information | `genetic_information` | India, USA | HIPAA 45 CFR 160.103; GINA (USA); India DPDP Act 2023 | high | NER, LLM |
+| Health Insurance / Member ID | `health_plan_member_id` | India, USA | HIPAA 45 CFR 164.514(b)(2)(i)(I); IRDAI (India) | high | regex, NER, LLM |
+| ICD-10 Diagnosis Code | `icd_code` | India, USA | HIPAA 45 CFR 162.1002; India IT (SPDI) Rules 2011 R3(v) | high | regex, NER, LLM |
+| Lab Test Result | `lab_test_result` | India, USA | HIPAA PHI 45 CFR 160.103; India IT (SPDI) Rules 2011 R3(v) | high | regex, NER, LLM |
+| Medicaid ID | `us_medicaid_id` | USA | HIPAA 45 CFR 164.514(b)(2)(i)(I) | high | NER, LLM |
+| Medical Diagnosis / Condition | `medical_condition` | India, USA | HIPAA PHI 45 CFR 160.103; India IT (SPDI) Rules 2011 R3(iii) | high | NER, LLM |
+| Medical Practitioner Reg. Number | `in_medical_registration` | India | India DPDP Act 2023; NMC Act 2019 | high | NER, LLM |
+| Medical Record Number (MRN) | `medical_record_number` | India, USA | HIPAA 45 CFR 164.514(b)(2)(i)(H); NIST SP 800-122; India IT (SPDI) Rules 2011 R3(v) | high | regex, NER, LLM |
+| Medicare Beneficiary Identifier (MBI) | `us_medicare_mbi` | USA | HIPAA 45 CFR 164.514(b)(2)(i)(I); CMS MBI spec | high | regex, NER, LLM |
+| Medication / Prescription | `medication_prescription` | India, USA | HIPAA PHI 45 CFR 160.103; India IT (SPDI) Rules 2011 R3(v) | high | regex, NER, LLM |
+| Mental Health / Substance Use | `mental_health_info` | India, USA | HIPAA 164.508; 42 CFR Part 2; MHC Act 2017 (India) | high | NER, LLM |
+| National Drug Code (NDC) | `us_ndc` | USA | HIPAA 45 CFR 162.1002 | high | regex, NER, LLM |
+| National Provider Identifier (NPI) | `us_npi` | USA | HIPAA 45 CFR 162.406 | high | regex, `luhn_npi`, NER, LLM |
+| Procedure Code (CPT/HCPCS) | `procedure_code` | USA | HIPAA 45 CFR 162.1002 | high | regex, NER, LLM |
+| Treatment / Procedure | `medical_procedure` | India, USA | HIPAA PHI 45 CFR 160.103; India IT (SPDI) Rules 2011 R3(v) | high | NER, LLM |
+| Vaccination / Immunization Record | `immunization_record` | India, USA | HIPAA PHI 45 CFR 160.103; India DPDP Act 2023 | high | NER, LLM |
 
 ## Payment card data (PCI)
 
 | Entity | Slug | Jurisdiction | Regulations | Risk | Detection |
 |---|---|---|---|---|---|
-| Bank Identification Number (BIN) | `bank_identification_number_bin` | GLOBAL | PCI-DSS | medium | regex, NER, LLM |
-| Card Expiry Date | `card_expiry_date` | GLOBAL | PCI-DSS | high | regex, NER, LLM |
-| Card Number (Primary Account Number) | `payment_card` | GLOBAL | PCI-DSS,GDPR,CCPA,DPDPA,PDPL | critical | regex, `luhn_card`, NER, LLM |
-| Cardholder Name | `cardholder_name` | GLOBAL | PCI-DSS | high | NER, LLM |
-| Credit Card Track Data | `credit_card_track_data` | GLOBAL | PCI-DSS | critical | regex, NER, LLM |
-| CVV / CVC | `cvv` | GLOBAL | PCI-DSS | critical | regex, NER, LLM |
-| Merchant ID | `merchant_id` | GLOBAL | PCI-DSS | medium | regex, NER, LLM |
+| Card Expiration Date | `card_expiration_date` | India, USA | PCI DSS v4.0.1 CHD | critical | regex, NER, LLM |
+| Card Service Code | `card_service_code` | India, USA | PCI DSS v4.0.1 CHD | critical | NER, LLM |
+| Card Verification Code (CVV/CVC/CID) | `card_verification_code` | India, USA | PCI DSS v4.0.1 SAD Req 3.3 | critical | regex, NER, LLM |
+| Cardholder Name | `cardholder_name` | India, USA | PCI DSS v4.0.1 CHD | critical | NER, LLM |
+| Full Track Data | `card_track_data` | India, USA | PCI DSS v4.0.1 SAD Req 3.3 | critical | regex, NER, LLM |
+| Payment Card Number (PAN) | `payment_card_number` | India, USA | PCI DSS v4.0.1 CHD; NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(J); India IT (SPDI) Rules 2011 R3(ii) | critical | regex, `luhn_card`, NER, LLM |
+| PIN / PIN Block | `card_pin_block` | India, USA | PCI DSS v4.0.1 SAD Req 3.3 | critical | regex, NER, LLM |
 
 ## Adding your own
 

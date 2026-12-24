@@ -58,12 +58,29 @@ def test_health_agrees_that_the_definitions_came_from_the_seed(client):
 
 
 def test_filter_by_jurisdiction_is_exact_not_substring(client):
-    """`SA` must not match `USA`. The store does this with a comma-wrapped
-    LIKE; the seed path has to agree or the same filter gives two answers."""
-    rows = client.get("/api/v1/entities?jurisdiction=SA").json()
-    assert rows, "expected at least one Saudi entity in the seed"
+    """A two-letter code must not match a three-letter one containing it --
+    `SA` must not bring back every `USA` row. The store does this with a
+    comma-wrapped LIKE; the seed path has to agree or the same filter gives
+    two answers.
+
+    The pair is chosen from the data, because which jurisdictions appear
+    depends on the entity set loaded.
+    """
+    everything = client.get("/api/v1/entities").json()
+    codes = {c.strip() for row in everything
+             for c in (row["jurisdictions"] or "").split(",") if c.strip()}
+    pair = next(((short, longer) for longer in codes for short in codes
+                 if short != longer and short in longer), None)
+    if pair is None:
+        pytest.skip("no jurisdiction code in this seed contains another")
+    short, longer = pair
+
+    rows = client.get(f"/api/v1/entities?jurisdiction={short}").json()
+    assert rows, f"expected at least one {short} entity in the seed"
     for row in rows:
-        assert "SA" in [p.strip() for p in row["jurisdictions"].split(",")]
+        assert short in [p.strip() for p in row["jurisdictions"].split(",")], (
+            f"{row['slug']} ({row['jurisdictions']}) matched {short} as a "
+            f"substring of {longer}")
 
 
 def test_filters_and_search_narrow_the_list(client):

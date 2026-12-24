@@ -217,10 +217,35 @@ def _resolve_validator(name: str | None, regex: str):
 
 # canonical type -> (pattern, optional checksum fn taking the matched text) —
 # every taxonomy entry that carries a `pattern`, generated once at import time.
-REGEX_BANK: dict[str, tuple[regex.Pattern, callable | None]] = {
-    e.slug: (regex.compile(e.pattern.regex), _resolve_validator(e.pattern.validator, e.pattern.regex))
-    for e in TAXONOMY if e.pattern is not None
-}
+def _build_bank() -> dict[str, tuple[regex.Pattern, callable | None]]:
+    return {
+        e.slug: (regex.compile(e.pattern.regex),
+                 _resolve_validator(e.pattern.validator, e.pattern.regex))
+        for e in TAXONOMY if e.pattern is not None
+    }
+
+
+REGEX_BANK: dict[str, tuple[regex.Pattern, callable | None]] = _build_bank()
+
+
+def rebuild_bank() -> int:
+    """Recompile the bank after the taxonomy changed. Returns its size.
+
+    The bank used to be built once at import and never again, so editing an
+    entity's regex in the portal and reloading left every consumer on the OLD
+    pattern -- `matches()`, the precision-control evidence path and surrogate
+    verification -- while the entity list showed the new one. Adding a
+    pattern entity was worse: Presidio's recognizers index this bank by slug,
+    so the new slug raised KeyError and the analyzer failed to build at all,
+    taking the whole regex layer down rather than just that entity.
+
+    Mutated in place for the same reason TAXONOMY is: modules imported
+    REGEX_BANK by value at startup.
+    """
+    fresh = _build_bank()
+    REGEX_BANK.clear()
+    REGEX_BANK.update(fresh)
+    return len(REGEX_BANK)
 
 
 def matches(entity_type: str, value: str) -> bool:

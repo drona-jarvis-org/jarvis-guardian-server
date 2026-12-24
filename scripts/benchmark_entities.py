@@ -295,11 +295,23 @@ def main() -> int:
             except Exception:
                 sys.path.insert(0, str(Path(__file__).resolve().parent))
                 from bench_gold import GOLD
-            gold_slugs = [s for s in slugs if s in GOLD]
+            # The corpus is keyed by the vocabulary it was written in. Keys
+            # are re-pointed at whatever the LOADED taxonomy calls the same
+            # entity, so hand-written values -- the independent ones, the
+            # tier worth reading -- are not thrown away by a rename. Without
+            # this the gold tier scored 4 of the 89 shipped entities and the
+            # page's headline came almost entirely from generated values.
+            from app.core.entity_taxonomy import resolve_concept
+            resolved = {}
+            for key, values in GOLD.items():
+                target = resolve_concept(key)
+                if target is not None and target not in resolved:
+                    resolved[target] = values
+            gold_slugs = [s for s in slugs if s in resolved]
             if not gold_slugs:
                 continue
 
-            def values_for(slug, count, _g=GOLD):
+            def values_for(slug, count, _g=resolved):
                 return _g[slug][:count], True, "hand-written"
             use = gold_slugs
         else:

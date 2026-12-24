@@ -91,7 +91,20 @@ _ROOT = Path(__file__).resolve().parents[2]
 # The seed. Every *.csv here is read and merged, later files winning on a
 # duplicate slug, so the set can be split per jurisdiction for reviewable
 # diffs and an operator can delete a file they have no use for.
-_SEED_DIR = Path(os.environ.get("JG_TAXONOMY_DIR", _ROOT / "config" / "entities"))
+#
+# The DEFAULT is the 89-entity trained list: exactly the entities the shipped
+# NER checkpoints were taught, for India and the USA, and the only entities
+# the published precision and recall numbers cover. Claiming an entity no
+# model was trained for is how a DLP tool reports "clean" on data it cannot
+# actually see.
+#
+# `config/entities/` is still here and holds the broader 133-entity set --
+# more jurisdictions, and the `secret` category the credential gate blocks
+# on, which the trained list does not contain. Select it with
+#     JG_TAXONOMY_DIR=config/entities
+# See docs/DEPLOYMENT.md.
+_DEFAULT_SEED_DIR = _ROOT / "config" / "entities_trained"
+_SEED_DIR = Path(os.environ.get("JG_TAXONOMY_DIR", _DEFAULT_SEED_DIR))
 
 
 @dataclass(frozen=True)
@@ -405,6 +418,61 @@ TAXONOMY_BY_SLUG: dict[str, TaxonomyEntry] = {e.slug: e for e in TAXONOMY}
 AADHAAR_SLUG = _resolve_aadhaar_slug()
 
 
+# ── Naming an entity by what it IS ───────────────────────────────────────────
+#
+# Two entity sets ship and they spell the same concepts differently: the
+# default 89-entity trained list uses the ids its NER checkpoints were taught
+# (`in_pan`, `in_aadhaar`, `email_address`), while `config/entities` uses its
+# own (`pan`, `aadhaar_number`, `email`). Anything that needs "the Aadhaar
+# entity" means the concept, not one taxonomy's spelling of it -- hardcoding
+# a spelling is what _resolve_aadhaar_slug() above exists to undo, and it is
+# what took the whole pattern layer down when the default changed.
+#
+# Spellings are listed most-established first; resolution returns the first
+# one the LOADED taxonomy actually defines.
+CONCEPT_SPELLINGS: dict[str, tuple[str, ...]] = {
+    "aadhaar":       ("aadhaar_number", "in_aadhaar"),
+    "pan":           ("pan", "in_pan"),
+    "email":         ("email", "email_address"),
+    "card":          ("payment_card", "payment_card_number"),
+    "ssn":           ("ssn", "us_ssn"),
+    "npi":           ("national_provider_identifier_npi", "us_npi"),
+    "phone":         ("phone_number",),
+    "person_name":   ("name", "person_name"),
+    "address":       ("address", "postal_address"),
+    "ip":            ("ipv4_address", "ip_address"),
+    "passport":      ("passport_number", "in_passport_number",
+                      "us_passport_number"),
+    "employee_id":   ("employee_id",),
+    "bank_account":  ("bank_account", "bank_account_number"),
+    "date_of_birth": ("date_of_birth",),
+    "driving_licence": ("driving_licence_number", "us_drivers_license",
+                        "in_driving_licence"),
+    "health_plan_id": ("health_insurance_member_id", "health_plan_member_id"),
+}
+
+
+def resolve_concept(concept: str) -> str | None:
+    """Whatever the loaded taxonomy calls `concept`, or None if it has none.
+
+    `concept` may also be a spelling: "pan" and "in_pan" both resolve to
+    whichever of them this taxonomy defines, so a caller holding one
+    vocabulary's id does not need to know the other's.
+    """
+    spellings = CONCEPT_SPELLINGS.get(concept)
+    if spellings is None:
+        for candidates in CONCEPT_SPELLINGS.values():
+            if concept in candidates:
+                spellings = candidates
+                break
+        else:
+            spellings = (concept,)
+    for name in spellings:
+        if name in TAXONOMY_BY_SLUG:
+            return name
+    return None
+
+
 def reload_taxonomy() -> int:
     """Re-read the taxonomy in place after an edit. Returns the entity count.
 
@@ -417,4 +485,12 @@ def reload_taxonomy() -> int:
     TAXONOMY[:] = fresh
     TAXONOMY_BY_SLUG.clear()
     TAXONOMY_BY_SLUG.update({e.slug: e for e in fresh})
+
+    # The compiled regex bank is DERIVED from this table, so a reload that
+    # leaves it alone publishes a new entity list over old patterns. Imported
+    # here rather than at module scope because regex_bank imports TAXONOMY.
+    from app.pipeline.entity_types import rebuild_aliases
+    from app.pipeline.regex_bank import rebuild_bank
+    rebuild_bank()
+    rebuild_aliases()
     return len(fresh)

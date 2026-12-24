@@ -10,7 +10,53 @@ Measurement. Every precision backend and the Seclore NER checkpoints were
 run through the real pipeline on a GPU host rather than described, and the
 pipeline was tuned on what came back.
 
+### Changed
+
+- **The shipped taxonomy is now the 89-entity trained list.** It is the
+  vocabulary the Seclore GLiNER and decision checkpoints were trained on:
+  60 personal, 22 health and 7 payment-card entities for India and the USA.
+  Asking a fine-tune in the ids it was taught is worth 20 points of accuracy
+  on its own — kev scores 70% against the broader list and 90% against this
+  one, with the same weights. `JG_TAXONOMY_DIR=config/entities` selects the
+  broader 133-entity set, which adds secrets, technical, financial, legal
+  and Saudi entities.
+
+  **The credential gate depends on that choice.** It blocks on entities whose
+  category is `secret`, and the 89-entity list has no such category, so under
+  the default it is enabled and holds nothing back. `/health` now reports
+  that as `degraded` instead of letting it pass unnoticed. Set
+  `JG_TAXONOMY_DIR=config/entities` to get credential blocking.
+
+- `JG_TAXONOMY_DIR` is now honoured everywhere the entity set is read — the
+  loader, the portal, `app.cli seed`, the reset button and
+  `scripts/gen_entity_docs.py`. Two of those read a fixed directory before,
+  so the published entity list could describe a set the scanner never loaded.
+
+- `reload_taxonomy()` now rebuilds everything derived from the taxonomy: the
+  compiled regex bank and the model-label alias table, both of which were
+  built once at import. Editing a pattern in the portal published a new
+  definition over the old compiled regex, and adding a pattern entity took
+  the whole regex layer down — Presidio indexes its recognizers by slug, so
+  the new slug raised `KeyError` while the analyzer was being built and every
+  entity then scored zero.
+
+- Presidio is asked only for the built-in labels the loaded taxonomy can type.
+  Italian, Polish and Finnish national identifiers have no equivalent among
+  Indian and US entities; running those recognizers produced findings typed
+  `reference_id`. The alias table also resolves across vocabularies now, so
+  `PERSON`, `LOCATION` and `US_PASSPORT` land on `person_name`,
+  `postal_address` and `us_passport_number` rather than falling through.
+
 ### Fixed
+
+- **A UPI ID no longer claims every email address.** Its pattern was
+  `name@host` with no exclusion, so `priya@example.com` matched as a UPI
+  handle as well as an email. A VPA addresses a bank handle, never a
+  dotted domain.
+
+- **A payment card is no longer read as an Aadhaar VID or an IMEI.** Both
+  matched a bare 15–16 digit run, which is the shape of a card number. Both
+  carry context keywords and now require one.
 
 - **A filename is no longer detected as a domain or a URL.** `src/net/client.py`
   matched the `domain_name` pattern (whose TLD alternation ended in a bare
@@ -78,7 +124,7 @@ pipeline was tuned on what came back.
 
 | | |
 |---|---|
-| Precision backends | `llm` 10/10 · `kev` v9 7/10 · `nli`-large 7/10 · `nli`-base 5/10 · `laya` 4/10 |
+| Precision backends, on the trained entity list | `kev` v9 **90%** · `llm` 80% · trained `nli` 70% · `laya` 60% |
 | Gold tier, baseline | P 0.667 · R 0.948 · F1 0.783 |
 | Gold tier, + NER ensemble | P 0.437 · **R 1.000** · F1 0.608, all 51 entities covered |
 | API surface | 25 passed, 0 failed |

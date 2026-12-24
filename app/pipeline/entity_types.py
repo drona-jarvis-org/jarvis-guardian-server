@@ -130,11 +130,107 @@ _ALIASES: dict[str, str] = {
 # A dropped alias means that label now falls through to REFERENCE_ID, so the
 # value is still reported, masked and anonymised — as a generic sensitive span
 # rather than a specific type nothing defines.
-_VALID_TYPES = set(ALL_TYPES)
-_DROPPED = {k: v for k, v in _ALIASES.items() if v not in _VALID_TYPES}
-if _DROPPED:
-    for key in _DROPPED:
+# Before dropping anything, try the other spellings of the SAME entity.
+#
+# The table above names its targets in the 133-entity set's vocabulary
+# (`name`, `address`, `payment_card`). The shipped default is the 89-entity
+# trained list, which calls the same things `person_name`, `postal_address`,
+# `payment_card_number` — so without this, Presidio's PERSON, LOCATION and
+# CREDIT_CARD findings fell through to the generic `reference_id`. The value
+# was still reported and still masked; it just stopped being typed, which is
+# a quiet loss of exactly the specificity this table exists to provide.
+#
+# Same lesson as _resolve_aadhaar_slug(): an entity is a concept, and the
+# taxonomy decides its spelling.
+#
+# Only COUNTRY-NEUTRAL concepts belong here. A Polish PESEL or an Italian
+# passport has no equivalent in a taxonomy that defines only Indian and US
+# identifiers, and typing one as `us_ssn` or `us_passport_number` would be
+# worse than not typing it: that type string reaches the anonymisation tag
+# and the stored pii_mappings row, asserting a nationality nobody detected.
+# Those keep falling through to REFERENCE_ID, which says "sensitive, type
+# unknown" and is true.
+_EQUIVALENT_SLUGS: dict[str, tuple[str, ...]] = {
+    "name": ("person_name",),
+    "address": ("postal_address",),
+    "email": ("email_address",),
+    "payment_card": ("payment_card_number",),
+    "bank_account": ("bank_account_number",),
+    "health_insurance_member_id": ("health_plan_member_id",),
+    "ipv4_address": ("ip_address",),
+}
+
+# Same-country equivalences, which are safe because the label and the slug
+# name the same national identifier.
+_SAME_COUNTRY: dict[str, tuple[str, ...]] = {
+    "us_passport": ("us_passport_number",),
+    "us_driver_license": ("us_drivers_license",),
+    "pan_card_number": ("in_pan",),
+}
+
+# The literal table above, kept pristine: resolution is re-run from it
+# whenever the taxonomy is reloaded, so a swap or an edit cannot leave the
+# aliases resolved against the entity set that happened to be loaded at
+# import time.
+_ALIASES_SOURCE = dict(_ALIASES)
+
+_VALID_TYPES: set[str] = set()
+_STRANDED: dict[str, str] = {}
+_DROPPED: dict[str, str] = {}
+
+
+def rebuild_aliases() -> int:
+    """Re-resolve the alias table against the taxonomy now loaded.
+
+    Returns the number of usable aliases. Called by reload_taxonomy() for the
+    same reason the regex bank is rebuilt there: this table is DERIVED from
+    the taxonomy, and a stale derivation types a finding as an entity that no
+    longer exists, or fails to type one that now does.
+    """
+    global _VALID_TYPES, _STRANDED, _DROPPED
+    # From the live table, not prompts.ALL_TYPES: that constant is itself
+    # computed at import, so reading it here would just move the staleness.
+    from app.core.entity_taxonomy import TAXONOMY_BY_SLUG as _LIVE
+    from app.core.prompts import _AUXILIARY_TYPES
+
+    _ALIASES.clear()
+    _ALIASES.update(_ALIASES_SOURCE)
+    # The auxiliary types (username, organization, url, reference_id) are not
+    # taxonomy rows, but they are always valid answers and so always valid
+    # alias targets.
+    _VALID_TYPES = set(_LIVE) | set(_AUXILIARY_TYPES)
+    _resolve_equivalents()
+    _STRANDED = {k: v for k, v in _ALIASES.items() if v not in _VALID_TYPES}
+    for key in _STRANDED:
         del _ALIASES[key]
+    _DROPPED = {k: v for k, v in _STRANDED.items() if k not in _VALID_TYPES}
+    return len(_ALIASES)
+
+
+def _resolve_equivalents() -> None:
+    for _key, _target in list(_ALIASES.items()):
+        if _target in _VALID_TYPES:
+            continue
+        for _alt in (_SAME_COUNTRY.get(_key, ())
+                     + _EQUIVALENT_SLUGS.get(_target, ())):
+            if _alt in _VALID_TYPES:
+                _ALIASES[_key] = _alt
+                break
+
+# A label the taxonomy spells as a slug of its own needs no alias, but a
+# label whose 133-set spelling WAS the slug does: `NAME` resolved directly
+# while `name` was an entity, and resolved to nothing once it was not.
+    for _concept, _alts in _EQUIVALENT_SLUGS.items():
+        if _concept in _ALIASES or _concept in _VALID_TYPES:
+            continue
+        for _alt in _alts:
+            if _alt in _VALID_TYPES:
+                _ALIASES[_concept] = _alt
+                break
+
+rebuild_aliases()
+
+if _DROPPED:
     logger.info(
         "entity_types: dropped %d alias(es) whose type is not in the taxonomy CSV "
         "(%s); those labels now normalise to %s. Add the entity back to "

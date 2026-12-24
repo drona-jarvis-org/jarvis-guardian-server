@@ -8,10 +8,17 @@ properties asserted are the three the old implementation got wrong.
 """
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
 from app.services import guardian_service
+from tests.slugs import taxonomy_with_credentials  # noqa: F401  (fixture)
+
+# Every test here is about the credential gate, and a credential is whatever
+# the loaded taxonomy calls `secret`. The shipped 89-entity default has none,
+# so the gate is pointed at a taxonomy that defines them -- see the fixture.
+pytestmark = pytest.mark.usefixtures("taxonomy_with_credentials")
 
 
 def _stub(monkeypatch, entities, boom=False):

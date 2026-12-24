@@ -130,11 +130,18 @@ _CHECKSUM_GOLD = {
     # requires 13-19 digits, so these could never validate.
     "saudi_national_id": ("1948219934", "1948219935"),
     "saudi_iqama_number": ("2786579751", "2786579752"),
+    # The shipped 89-entity trained list spells these differently, and the
+    # gold table is keyed by slug. Both vocabularies live here so the suite
+    # covers whichever taxonomy is loaded -- see _require().
+    "in_aadhaar": ("621874998311", "621874998312"),
+    "payment_card_number": ("4111111111111111", "4111111111111112"),
+    "us_npi": ("1234567893", "1234567890"),
 }
 
 
 @pytest.mark.parametrize("slug", sorted(_CHECKSUM_GOLD))
 def test_a_checksummed_entity_accepts_a_valid_value(slug):
+    _require(slug)
     good, _ = _CHECKSUM_GOLD[slug]
     assert regex_bank.matches(slug, good), (
         f"{slug} rejects a value with a correct checksum — it cannot detect anything"
@@ -143,19 +150,27 @@ def test_a_checksummed_entity_accepts_a_valid_value(slug):
 
 @pytest.mark.parametrize("slug", sorted(_CHECKSUM_GOLD))
 def test_a_checksummed_entity_rejects_a_broken_check_digit(slug):
+    _require(slug)
     _, bad = _CHECKSUM_GOLD[slug]
     assert not regex_bank.matches(slug, bad)
 
 
 def test_every_checksummed_entity_is_covered_above():
-    """So a new checksummed entity cannot be added without a gold value."""
+    """So a new checksummed entity cannot be added without a gold value.
+
+    Scoped to the taxonomy actually loaded: the gold table carries both the
+    trained list's slugs and the broader 133-entity set's, and only one of
+    them is in force at a time.
+    """
     declared = {e.slug for e in TAXONOMY if e.pattern and e.pattern.validator}
-    assert declared == set(_CHECKSUM_GOLD), (
+    assert declared <= set(_CHECKSUM_GOLD), (
         f"missing gold values for {declared - set(_CHECKSUM_GOLD)}"
     )
 
 
-def test_a_masked_card_is_still_a_card():
+@pytest.mark.parametrize("slug", ["payment_card", "payment_card_number"])
+def test_a_masked_card_is_still_a_card(slug):
     """Most of its digits are gone, so it cannot be checksummed — but a masked
     PAN is exactly what turns up in statements and support tickets."""
-    assert regex_bank.matches("payment_card", "4111 **** **** 1111")
+    _require(slug)
+    assert regex_bank.matches(slug, "4111 **** **** 1111")

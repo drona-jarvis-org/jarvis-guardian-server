@@ -2,21 +2,30 @@
 """Regenerate docs/ENTITIES.md from the seed CSVs.
 
 Generated rather than hand-written so the published list cannot drift from
-what the scanner actually loads. Run it after changing config/entities/*.csv;
-CI checks that the committed file matches.
+what the scanner actually loads. Run it after changing the seed CSVs; CI
+checks that the committed file matches.
+
+Reads the SAME directory the scanner does -- JG_TAXONOMY_DIR, defaulting to
+the shipped 89-entity trained set. Pointing this script at a fixed directory
+while the loader honoured the variable is exactly the drift it exists to
+prevent: the published list described an entity set the default did not load.
 
     python scripts/gen_entity_docs.py            # write
     python scripts/gen_entity_docs.py --check    # exit 1 if out of date
+    JG_TAXONOMY_DIR=config/entities python scripts/gen_entity_docs.py
 """
 from __future__ import annotations
 
 import csv
+import os
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SEED = ROOT / "config" / "entities"
+SEED = Path(os.environ.get("JG_TAXONOMY_DIR", ROOT / "config" / "entities_trained"))
+if not SEED.is_absolute():
+    SEED = ROOT / SEED
 OUT = ROOT / "docs" / "ENTITIES.md"
 
 JURIS_NAME = {"IN": "India", "US": "United States", "SA": "Saudi Arabia",

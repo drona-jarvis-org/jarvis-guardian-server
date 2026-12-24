@@ -10,8 +10,9 @@ named class per entity type.
 """
 import pytest
 
-from app.core.entity_taxonomy import TAXONOMY_BY_SLUG
+from app.core.entity_taxonomy import AADHAAR_SLUG, TAXONOMY_BY_SLUG
 from app.models.presidio_adapter import AadhaarRecognizer, GenericPatternRecognizer
+from tests.slugs import taxonomy_with_credentials  # noqa: F401  (fixture)
 
 DOC = (
     "Ravindra Kulkarni (DOB 14-03-1987) submitted his onboarding file. His Aadhaar "
@@ -51,19 +52,19 @@ def test_pan_detected():
 def test_labelled_aadhaar_detected_even_without_valid_checksum():
     # The Aadhaar in DOC is synthetic and fails Verhoeff, but is explicitly
     # labelled "Aadhaar number is ..." — must still be caught.
-    hits = AadhaarRecognizer().analyze(DOC, ["aadhaar_number"])
+    hits = AadhaarRecognizer().analyze(DOC, [AADHAAR_SLUG])
     assert "4827 9163 5502" in _values(hits)
 
 
 def test_aadhaar_with_valid_checksum_detected_without_a_label():
     text = "the number 999999999999 appears in the log"
-    hits = AadhaarRecognizer().analyze(text, ["aadhaar_number"])
+    hits = AadhaarRecognizer().analyze(text, [AADHAAR_SLUG])
     assert "999999999999" in _values(hits, text)
 
 
 def test_bare_twelve_digits_with_neither_checksum_nor_label_ignored():
     text = "order 123456789012 shipped today"
-    hits = AadhaarRecognizer().analyze(text, ["aadhaar_number"])
+    hits = AadhaarRecognizer().analyze(text, [AADHAAR_SLUG])
     assert hits == []
 
 
@@ -168,16 +169,22 @@ def test_real_hosts_and_urls_still_detected():
     """The guard must not be bought by missing the entity it is guarding."""
     from app.models import presidio_adapter
     presidio_adapter.load()
-    for text, expected in [
-        ("Mirror is at https://internal-mirror.example.net/sdk.tar.gz", "url"),
-        ("The host is staging.example.com", "domain_name"),
-        ("go to www.example.co.uk for details", "domain_name"),
+    # Which host-like entity catches these depends on the taxonomy loaded --
+    # the trained set has no `domain_name`, and Presidio's own UrlRecognizer
+    # reports a bare host as `url`. What the guard must not do is make a real
+    # host vanish, so assert that SOMETHING host-like still fires.
+    hostlike = {"url", "domain_name", "url_personal"}
+    for text in [
+        "Mirror is at https://internal-mirror.example.net/sdk.tar.gz",
+        "The host is staging.example.com",
+        "go to www.example.co.uk for details",
     ]:
         regex_hits, ner_hits = presidio_adapter.predict(text)
         types = {h.type for h in regex_hits + ner_hits}
-        assert expected in types, f"{text!r} -> {types}"
+        assert types & hostlike, f"{text!r} -> {types}"
 
 
+@pytest.mark.usefixtures("taxonomy_with_credentials")
 def test_a_credential_match_reports_the_secret_not_the_label():
     """`Authorization: Bearer <token>` reported the whole header as the value,
     so masking a shell command replaced the header NAME too and handed the

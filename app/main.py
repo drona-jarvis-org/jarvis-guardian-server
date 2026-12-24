@@ -113,6 +113,25 @@ def create_app() -> FastAPI:
             degraded.append(f"entity definitions: {source} — detection runs on "
                             f"the shipped CSV, and edits made in the portal are "
                             f"NOT in use")
+        # The credential gate is ON but the loaded taxonomy classifies NOTHING
+        # as a credential, so it blocks nothing. That is a real configuration:
+        # the shipped 89-entity trained list is personal and health data and
+        # contains no `secret` entities at all. But a gate that is enabled and
+        # cannot fire is exactly the silence this service refuses elsewhere --
+        # an operator reads "guardian: enabled" and assumes API keys are being
+        # stopped. Select a taxonomy that defines them
+        # (JG_TAXONOMY_DIR=config/entities), or point guardian.categories at
+        # categories this taxonomy actually uses.
+        if settings.guardian_enabled:
+            armed = [e for e in TAXONOMY
+                     if e.category in settings.guardian_categories]
+            if not armed:
+                degraded.append(
+                    f"credential gate: NO entity in the loaded taxonomy has a "
+                    f"category in {list(settings.guardian_categories)}, so "
+                    f"/guardian/* blocks nothing — set JG_TAXONOMY_DIR to a "
+                    f"taxonomy that defines credentials, or change "
+                    f"guardian.categories")
         # Precision control is configured ON but its adjudicator cannot run:
         # the stage silently does nothing, so nothing is ever downgraded and
         # the operator reads a confidence that no model actually checked.

@@ -11,7 +11,7 @@
   <a href="#install-the-agent">Install the agent</a> ·
   <a href="#no-agent-the-gateway">Gateway</a> ·
   <a href="#the-two-intelligence-modes">Modes</a> ·
-  <a href="docs/ENTITIES.md">133 entities</a> ·
+  <a href="docs/ENTITIES.md">89 entities</a> ·
   <a href="docs/DEPLOYMENT.md">Deployment</a>
 </p>
 
@@ -252,9 +252,9 @@ each hook sees, is in the
 
 ## The two intelligence modes
 
-Both modes start from the same deterministic floor — 117 of the 133 entity
-definitions carry a pattern, and 8 of those are verified by a checksum rather
-than a shape alone (Verhoeff for Aadhaar, Luhn for cards, mod-97 for IBAN).
+Both modes start from the same deterministic floor — 58 of the 89 entity
+definitions carry a pattern, and 3 of those are verified by a checksum rather
+than a shape alone (Verhoeff for Aadhaar, Luhn for cards and for the US NPI).
 The rest — names, addresses, free-text identifiers — are what the model
 layers are for. The modes differ in what corroborates that floor.
 
@@ -275,20 +275,28 @@ JG_PRECISION_BACKEND=kev      # default; or nli, laya, llm, auto
 ```
 
 The stage is **off by default**; when you switch it on, the backend defaults
-to `kev`. On a ten-case probe (`scripts/probe_precision.py`) kev v9 is the
-only *local* backend that never rejected a real value:
+to `kev`. Measured with `scripts/probe_precision.py` against the shipped
+89-entity list, so each backend is asked in the entity ids it was trained on:
 
-| backend | correct | real values wrongly rejected |
-|---|--:|--:|
-| `llm` (Gemma 4 12B, self-hosted) | 10/10 | **0** |
-| `kev` v9 | 7/10 | **0** |
-| `nli` (large) | 7/10 | 1 |
-| `nli` (base, CPU) | 5/10 | 1 |
-| [`laya`](https://huggingface.co/convaiinnovations/laya) | 4/10 | 3 |
+| backend | accuracy |
+|---|--:|
+| `kev` v9 — **jarvis-decision-large** | **90%** |
+| `llm` (Gemma 4 12B, self-hosted) | 80% |
+| `nli` (trained) — **jarvis-nli** | 70% |
+| [`laya`](https://huggingface.co/convaiinnovations/laya) | 60% |
+
+Same weights, different question: kev scored 70% when asked in the broader
+133-entity vocabulary and 90% when asked in the one it was trained on — the
+89 shipped here. These
+numbers belong to this entity list and do not transfer to another.
 
 kev answers over HTTP, so if no kev server is reachable the pipeline falls
 back — to `llm` when that layer is already enabled, otherwise to `nli` — and
 logs which it took. Nothing degrades silently.
+
+Downgrades stay **off** (`precision.allow_downgrade: false`), so a backend
+that wrongly rejects a real value cannot delete it: the finding stands at a
+lower confidence. In a DLP tool the false negative is the expensive error.
 
 Even switched on, this stage may raise a candidate's confidence but **not
 delete it**: `allow_downgrade` is false. Measured, letting it delete costs
@@ -338,11 +346,11 @@ save it. Details and the confidence model: **[docs/MODES.md](docs/MODES.md)**.
 
 | | |
 |---|---|
-| **133 entities** | personal, health, payment-card, financial, legal, secrets, technical |
-| **India** | Aadhaar (Verhoeff), PAN, voter ID, UAN, CKYC, UPI, ABHA, GSTIN, IFSC |
-| **Saudi Arabia** | National ID, iqama, IBAN (mod-97), mobile, CR, VAT, unified number, passport |
-| **United States** | SSN, NPI, DEA, ABA routing, SEC, ITAR |
-| **Global** | names, addresses, cards (Luhn), IBAN, cloud keys, private keys, JWTs |
+| **89 entities** | 60 personal, 22 health, 7 payment-card — the set the shipped models were trained on |
+| **India** | 75 entities: Aadhaar (Verhoeff), PAN, voter ID, UAN, UPI, ABHA, GSTIN, IFSC |
+| **United States** | 72 entities: SSN, NPI (Luhn), driver's licence, passport, health-plan member ID |
+| **Global** | names, addresses, dates of birth, cards (Luhn), contact details |
+| **A broader 133** | adds secrets, technical, financial, legal and Saudi entities — `JG_TAXONOMY_DIR=config/entities` |
 | **Regulations** | GDPR · DPDPA · CCPA/CPRA · PDPL · HIPAA · PCI-DSS · SOX · ITAR |
 
 The full table is in **[docs/ENTITIES.md](docs/ENTITIES.md)**, generated from
@@ -487,7 +495,7 @@ Full detail, including what fails open and what fails closed:
 |---|---|
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | The two tiers, the data path, what each stores |
 | [GATEWAY.md](docs/GATEWAY.md) | Running without an agent, and its limits |
-| [ENTITIES.md](docs/ENTITIES.md) | All 133 entities, generated from the seed |
+| [ENTITIES.md](docs/ENTITIES.md) | All 89 entities, generated from the seed |
 | [MODES.md](docs/MODES.md) | The modes and the confidence model |
 | [BENCHMARK.md](docs/BENCHMARK.md) | Measured precision/recall/F1, per entity |
 | [ANONYMISATION.md](docs/ANONYMISATION.md) | Surrogate banks, the three strategies, reversibility |
