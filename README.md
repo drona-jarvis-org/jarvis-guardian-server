@@ -113,6 +113,14 @@ real events across Claude Code, Cursor and Codex CLI.
 | [Entity store](docs/screenshots/04-entities.png) | every entity listed, filterable, and editable in place when an entity store is configured |
 | [Agent download](docs/screenshots/06-download.png) · [Sign-in](docs/screenshots/01-login.png) | per-OS install |
 
+And the agent itself, on the machine:
+
+| | |
+|---|---|
+| **[Prompt review](docs/screenshots/13-agent-prompt-review.png)** | a KYC record stopped before it left the IDE — Stop, anonymise, or proceed |
+| [URL guard](docs/screenshots/16-agent-url-guard.png) | a download from a host nobody whitelisted |
+| [Masked shell command](docs/screenshots/17-agent-codex-masked-command.png) | the token replaced, the URL intact, the command still valid |
+
 ---
 
 ## Three ways to put it in the path

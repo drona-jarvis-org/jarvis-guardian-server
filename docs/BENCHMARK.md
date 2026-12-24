@@ -327,6 +327,21 @@ mocked:
 | [Agent download](screenshots/06-download.png) | per-OS install |
 | [Sign-in](screenshots/01-login.png) | |
 
+The portal is only half of it. These are the agent, on the machine, in the
+IDE -- the part a developer actually meets:
+
+| what happens | the screen |
+|---|---|
+| A prompt carrying a KYC record | [the review dialog](screenshots/13-agent-prompt-review.png) -- the entities found, and Stop / Anonymise & Proceed / Proceed Anyway |
+| A download from a host nobody whitelisted | [the URL guard](screenshots/16-agent-url-guard.png) -- the hook hands the IDE an `ask`, the IDE's own prompt carries the host |
+| A shell command carrying a bearer token | [the rewritten command](screenshots/17-agent-codex-masked-command.png) -- the token is replaced, the URL is not, and it is still a valid `curl` line |
+
+The review dialog is a screen capture. The other two are drawn, because
+neither is a dialog: one is the IDE's own permission prompt and the other is
+a command line. Every string in them was recorded from the agent running
+against this stack -- reproduce them with
+`python scripts/agent_demo_cases.py`.
+
 The dashboard shots carry 44 real events ingested through the agent's own
 `/api/v1/ingest` endpoint across Claude Code, Cursor and Codex CLI — 8 blocks,
 19 masks, and the anonymise / mask+anonymise / mask-all / gateway-mask
