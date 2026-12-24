@@ -24,6 +24,21 @@ A value absent from the result is left exactly where layer agreement put it.
 That is what makes a failed or undecided adjudication safe: it is not
 evidence either way, so it must not move a bucket.
 
+THE DEFAULT IS kev, AND IT FALLS BACK
+-------------------------------------
+`precision.backend` ships as `kev`. On the ten-case probe
+(scripts/probe_precision.py) kev-v9 is the only backend that scored without
+a single wrong reject — it never deleted a real value — where nli rejects
+one real value and laya three. That is the property that decides this
+choice: a precision check that removes true findings is worse than none.
+
+kev is also the only backend that is not in-process, so the default cannot
+be "kev or nothing": an operator who has not stood a kev server up would get
+a hard failure on a stage that is supposed to be an improvement. When kev is
+not usable `resolve()` falls back to the llm if that layer is enabled (the
+provider is already reading every chunk) and to nli otherwise, logging which
+one it took. Nothing silently degrades.
+
 AUTO SELECTION, and the one rule it will not break
 --------------------------------------------------
 `backend: auto` resolves to:
@@ -80,6 +95,30 @@ def resolve() -> str:
                              "using auto", want, ", ".join(BACKENDS))
         want = "auto"
     if want != "auto":
+        if want == "kev":
+            # kev is the only backend that is not in-process: it answers over
+            # HTTP, so "configured" and "usable" are different questions. The
+            # default IS kev (it is the only backend measured with zero wrong
+            # rejects — see docs/BENCHMARK.md), but a default that hard-fails
+            # for every operator who has not stood a kev server up would be a
+            # worse default than a slightly weaker one that always answers.
+            # So: kev when kev is there, nli when it is not, and a log line
+            # either way so the fallback is never silent.
+            ok, detail = kev_backend.available(cfg)
+            if not ok:
+                # Fall back to the llm when that layer is already enabled --
+                # the provider is configured and is reading every chunk
+                # anyway, so adjudicating with anything weaker would be
+                # strange, and it is what `auto` has always done in llm mode.
+                # Otherwise nli, which is in-process and always loadable.
+                fallback = "llm" if settings.llm_layer_enabled else "nli"
+                pipeline_log.info(
+                    "precision backend kev is not usable (%s) — falling back to "
+                    "%s. Run a kev server (docker-compose.kev.yml) and set "
+                    "JG_PRECISION_KEV_URL to use it; set "
+                    "JG_PRECISION_BACKEND=%s to silence this.",
+                    detail, fallback, fallback)
+                return fallback
         return want
     if settings.llm_layer_enabled:
         # llm mode: the provider is already configured and already reading

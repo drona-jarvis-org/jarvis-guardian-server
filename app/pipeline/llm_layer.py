@@ -180,9 +180,16 @@ def precision_control(chunk: str, candidates: list[dict]) -> dict[str, dict]:
     """
     if not candidates:
         return {}
+    # bucket/evidence are optional. The pipeline always has them, but the
+    # documented backend contract is adjudicate(chunk, candidates) with
+    # value+type — that is all kev, nli and laya need, and requiring more
+    # here made this the one backend that raised on a conforming candidate
+    # (scripts/probe_precision.py --backend llm scored 0/10, every case
+    # "undecided", because adjudicate() swallowed a KeyError per call).
     payload = "\n".join(
         f'{{"value": {c["value"]!r}, "type": "{c["type"]}", '
-        f'"current_bucket": "{c["bucket"]}", "evidence": "{c["evidence"]}"}}'
+        f'"current_bucket": "{c.get("bucket", "medium")}", '
+        f'"evidence": "{c.get("evidence", "")}"}}'
         for c in candidates
     )
     user = f"CHUNK:\n{chunk}\n\nCANDIDATES (one per line):\n{payload}"
