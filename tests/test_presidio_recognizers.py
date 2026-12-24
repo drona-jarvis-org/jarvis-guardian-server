@@ -131,3 +131,71 @@ def test_unterminated_private_key_block_still_matches():
     text = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEA"
     hits = _rec("private_key_block").analyze(text, ["private_key_block"])
     assert any("-----BEGIN PRIVATE KEY-----" in v for v in _values(hits, text))
+
+
+# ── Filenames are not hosts ─────────────────────────────────────────────────
+
+_FILENAME_PROMPTS = [
+    "Refactor the retry loop in src/net/client.py to use exponential backoff.",
+    "Update README.md with the new table.",
+    "run the tests in tests/test_entities_api.py",
+    "fix app/pipeline/surrogates.py and then docs/BENCHMARK.md",
+    "the installer is scripts/setup_models.sh",
+    "see config/config.yml and package.json",
+    "rewrite lib/parser.rs and bench/main.go",
+]
+
+
+def test_a_filename_is_not_a_domain_or_a_url():
+    """The IDE client's worst false positive.
+
+    `src/net/client.py` matched our domain_name pattern -- whose TLD
+    alternation ends in a bare `[a-z]{2}`, and `py` is two letters -- and
+    Presidio's own UrlRecognizer, which accepts a scheme-less `name.tld`.
+    Almost every coding prompt names a file, so almost every prompt was held
+    for review over `README.md`.
+    """
+    from app.models import presidio_adapter
+    presidio_adapter.load()
+    for prompt in _FILENAME_PROMPTS:
+        regex_hits, ner_hits = presidio_adapter.predict(prompt)
+        offenders = [h for h in regex_hits + ner_hits
+                     if h.type in ("url", "domain_name")]
+        assert not offenders, f"{prompt!r} -> {[(h.type, h.value) for h in offenders]}"
+
+
+def test_real_hosts_and_urls_still_detected():
+    """The guard must not be bought by missing the entity it is guarding."""
+    from app.models import presidio_adapter
+    presidio_adapter.load()
+    for text, expected in [
+        ("Mirror is at https://internal-mirror.example.net/sdk.tar.gz", "url"),
+        ("The host is staging.example.com", "domain_name"),
+        ("go to www.example.co.uk for details", "domain_name"),
+    ]:
+        regex_hits, ner_hits = presidio_adapter.predict(text)
+        types = {h.type for h in regex_hits + ner_hits}
+        assert expected in types, f"{text!r} -> {types}"
+
+
+def test_a_credential_match_reports_the_secret_not_the_label():
+    """`Authorization: Bearer <token>` reported the whole header as the value,
+    so masking a shell command replaced the header NAME too and handed the
+    IDE `curl -H '<surrogate>' ...` -- safe, but no longer a valid command.
+    The label still has to match, it just is not part of the answer."""
+    from app.models import presidio_adapter
+    presidio_adapter.load()
+    for text, etype, expected in [
+        ("curl -H 'Authorization: Bearer sk_tt_51Hxxxxxxxxxxxxxxxxxxxxxxxx' https://a.example.com",
+         "authentication_token", "sk_tt_51Hxxxxxxxxxxxxxxxxxxxxxxxx"),
+        ('api_key = "AKIAIOSFODNN7EXAMPLEKEYX"',
+         "api_key_client_secret", "AKIAIOSFODNN7EXAMPLEKEYX"),
+        ("Authorization: Basic dXNlcjpwYXNzd29yZDEyMw==",
+         "basic_authentication_header", "dXNlcjpwYXNzd29yZDEyMw=="),
+        ('password: "hunter2hunter2"', "account_password", "hunter2hunter2"),
+        ("Set-Cookie: sessionid=abc123def456ghi",
+         "http_cookie", "sessionid=abc123def456ghi"),
+    ]:
+        regex_hits, _ = presidio_adapter.predict(text)
+        got = [h.value for h in regex_hits if h.type == etype]
+        assert expected in got, f"{etype} on {text!r} -> {got}"

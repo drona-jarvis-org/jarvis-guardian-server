@@ -12,6 +12,18 @@ pipeline was tuned on what came back.
 
 ### Fixed
 
+- **A filename is no longer detected as a domain or a URL.** `src/net/client.py`
+  matched the `domain_name` pattern (whose TLD alternation ended in a bare
+  `[a-z]{2}`, and `py` is two letters) and Presidio's own UrlRecognizer, which
+  accepts a scheme-less `name.tld`. In an IDE client that is close to the worst
+  possible false positive: almost every coding prompt names a file, so almost
+  every prompt was held for review over `README.md`. A host with a scheme, a
+  `www.`, a path or a port is still detected.
+- **A credential match reports the secret, not the label with it.**
+  `Authorization: Bearer <token>` reported the whole header, so masking a shell
+  command replaced the header name too and handed the IDE a command that could
+  no longer run. Eleven label-prefixed patterns across the credential family
+  now name their value half explicitly.
 - **The entity portal lists definitions without an entity store.** Reads are
   served from the same seed the running taxonomy was loaded from, so a
   deployment with no `JG_DATABASE_URL` sees every entity, filters it and

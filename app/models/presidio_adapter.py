@@ -318,6 +318,45 @@ def ner_ready() -> bool:
     return _ner_ready
 
 
+# ── Filenames are not hosts ──────────────────────────────────────────────────
+# `src/net/client.py` matched BOTH our domain_name pattern (whose TLD
+# alternation ends in a bare `[a-z]{2}`, and `py` is two letters) and
+# Presidio's own UrlRecognizer, which accepts a scheme-less `name.tld`. In an
+# IDE client that is close to the worst possible false positive: almost every
+# coding prompt names a file, so almost every prompt was held for review over
+# `README.md`. The entity is still detected when it is actually a host --
+# a scheme, a `www.`, a path or a port all keep it.
+_FILE_EXTENSIONS = frozenset({
+    "py", "pyi", "pyc", "md", "markdown", "sh", "bash", "zsh", "fish", "js",
+    "mjs", "cjs", "jsx", "ts", "tsx", "rs", "go", "rb", "pl", "pm",
+    "ex", "exs", "erl", "hs", "ml", "mli", "cc", "cpp", "cxx", "hpp",
+    "hh", "cs", "vb", "kt", "kts", "java", "scala", "swift", "dart", "elm",
+    "zig", "nim", "lua", "r", "jl", "php", "tcl", "ps1", "bat", "cmd",
+    "json", "yml", "yaml", "toml", "ini", "cfg", "conf", "env", "lock", "txt",
+    "log", "out", "err", "tmp", "bak", "old", "new", "csv", "tsv", "xml",
+    "html", "htm", "css", "scss", "sass", "less", "svg", "png", "jpg", "jpeg",
+    "gif", "webp", "ico", "pdf", "zip", "tar", "gz", "bz2", "xz", "7z",
+    "rar", "iso", "img", "bin", "exe", "dll", "dylib", "so", "o", "a",
+    "h", "c", "sql", "db", "sqlite", "proto", "graphql", "ipynb", "rst", "tex",
+    "bib", "diff", "patch", "map", "min",
+})
+
+
+def _looks_like_a_filename(value: str) -> bool:
+    """True when a scheme-less dotted token is a file, not a host."""
+    if "://" in value or value.lower().startswith("www."):
+        return False
+    # A real host reached in text usually carries a path, a port or a query;
+    # a bare two-label token is where the ambiguity lives.
+    head, _, ext = value.rpartition(".")
+    if not head or "/" in ext or ":" in ext:
+        return False
+    return ext.lower() in _FILE_EXTENSIONS
+
+
+_HOSTLIKE_TYPES = {"url", "domain_name"}
+
+
 def predict(text: str) -> tuple[list[EntityHit], list[EntityHit]]:
     """Run Presidio once and split the results into (regex_hits, ner_hits) by
     recognizer type. Never raises -- returns ([], []) on failure.
@@ -345,7 +384,10 @@ def predict(text: str) -> tuple[list[EntityHit], list[EntityHit]]:
     regex_hits, ner_hits = [], []
     for r in results:
         recognizer = (r.recognition_metadata or {}).get("recognizer_name", "?")
-        hit = EntityHit(value=text[r.start:r.end], type=normalize_type(r.entity_type),
+        value, etype = text[r.start:r.end], normalize_type(r.entity_type)
+        if etype in _HOSTLIKE_TYPES and _looks_like_a_filename(value):
+            continue
+        hit = EntityHit(value=value, type=etype,
                         score=float(r.score), model=f"presidio:{recognizer}", start=r.start, end=r.end)
         (ner_hits if recognizer == _NER_RECOGNIZER else regex_hits).append(hit)
     log_slm_response("presidio", regex_hits + ner_hits, started)
