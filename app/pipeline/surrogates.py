@@ -218,10 +218,12 @@ _FAMILY_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("email",), "email"),
     (("phone", "mobile", "telephone"), "phone"),
     (("organization", "organisation", "company", "employer"), "org"),
+    # ip_address BEFORE address: the first match wins and "ip_address"
+    # contains "address", so an IP was given a street address.
+    (("ip_address", "ipv4", "ipv6"), "ip"),
     (("address", "street", "city", "postal", "zip"), "address"),
     (("date", "dob", "birth"), "date"),
     (("url", "website", "endpoint"), "url"),
-    (("ip_address", "ipv4", "ipv6"), "ip"),
     (("password",), "password"),
     (("private_key",), "private_key"),
     (("jwt",), "jwt"),
@@ -231,15 +233,27 @@ _FAMILY_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
 
 
 def _family_for(entry: TaxonomyEntry) -> str:
-    """Which shape family an entity belongs to, from its slug."""
+    """Which shape family an entity belongs to, from its slug.
+
+    The explicit table is consulted FIRST, and the person rule is the
+    fallback. It used to be the other way round, on a bare substring test,
+    so any slug merely CONTAINING "person" or "name" was given a person's
+    name: `url_personal` contains "person", so every anonymised URL came
+    back as "Thomas Donnelly" and a masked shell command became
+    `curl -H '...' Rohit Iyer`. `employer_name` contains "name" and got a
+    person rather than a company for the same reason.
+
+    The person test is now on slug TOKENS, not substrings, and keeps the
+    exclusions that the substring form needed: `domain_name` and `file_name`
+    end in "name" and are not people.
+    """
     s = entry.slug
-    # Checked before the table: "domain_name" and "file_name" contain "name"
-    # but are not people.
-    if ("person" in s or "name" in s) and "domain" not in s and "file" not in s:
-        return "person"
     for needles, family in _FAMILY_RULES:
         if any(k in s for k in needles):
             return family
+    tokens = set(s.split("_"))
+    if tokens & {"person", "name"} and not tokens & {"domain", "file"}:
+        return "person"
     return "secret" if _is_secret(entry) else "generic"
 
 
