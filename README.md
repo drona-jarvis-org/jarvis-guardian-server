@@ -88,9 +88,30 @@ IDE, through which hook, and what they chose — lands in an audit trail with a
 dashboard over it. Not a log file on the laptop that caused it.
 
 <p align="center">
-  <img src="docs/assets/dashboard-incidents.jpg" width="100%"
+  <img src="docs/screenshots/02-dashboard-overview.png" width="100%"
+       alt="The dashboard overview: total events, blocked, masked and skipped counts, with events over time, detections by type, events by IDE, and the actions users took.">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/03-dashboard-incidents-and-blocks.png" width="100%"
        alt="The incidents table: time, machine and user, IDE, hook, the data type detected, the action taken, and the file involved.">
 </p>
+
+### Every screen
+
+Captured against a live engine, not mocked — the dashboard shots carry 44
+real events across Claude Code, Cursor and Codex CLI.
+
+| screen | |
+|---|---|
+| **[Mask · anonymise · de-anonymise](docs/screenshots/05-pii-roundtrip-mask-anonymise-deanonymise.png)** | one document through the whole round trip, with the replacement table and a byte-exact restore |
+| [Incidents and blocks](docs/screenshots/03-dashboard-incidents-and-blocks.png) | every event and its remediation, blocks included |
+| [PII activity](docs/screenshots/07-dashboard-pii-activity.png) | anonymisation requests and pool activity — never the values |
+| [URL guard](docs/screenshots/08-dashboard-url-guard.png) | download decisions and the whitelist |
+| [Agents](docs/screenshots/09-dashboard-agents.png) · [Machines](docs/screenshots/10-dashboard-machines.png) | which IDE and which host each event came from |
+| [Analytics](docs/screenshots/11-dashboard-analytics.png) · [Users](docs/screenshots/12-dashboard-users.png) | trends; accounts, roles, per-user enablement |
+| [Entity store](docs/screenshots/04-entities.png) | all 133 entities, editable in place |
+| [Agent download](docs/screenshots/06-download.png) · [Sign-in](docs/screenshots/01-login.png) | per-OS install |
 
 ---
 
@@ -246,21 +267,36 @@ machine and no credentials are needed.** A tool that inspects other people's
 documents should not ship pointed at someone else's API.
 
 A **decision model** can additionally re-examine each candidate no independent
-model read confirmed — [`laya`](https://huggingface.co/convaiinnovations/laya)
-or a zero-shot NLI model on CPU, or [`kev-4b`](https://openrouter.ai/jaredpalmer/kev-4b)
-on a GPU host running its own kev server:
+model read confirmed:
 
 ```bash
 JG_PRECISION_CONTROL=true
-JG_PRECISION_BACKEND=nli      # or laya, kev, llm
+JG_PRECISION_BACKEND=kev      # default; or nli, laya, llm, auto
 ```
 
-It is **off by default**. Measured zero-shot these models reject real PII —
-the NLI model rejected a genuine payment card in a chargeback note — so the
-stage is opt-in, and even switched on it may raise a candidate's confidence
-but **not delete it**. See
-[docs/MODELS.md](docs/MODELS.md#measured-why-a-local-backend-cannot-drop-a-finding)
-for the numbers and how to opt in to downgrades once you have fine-tuned one.
+The stage is **off by default**; when you switch it on, the backend defaults
+to `kev`. On a ten-case probe (`scripts/probe_precision.py`) kev v9 is the
+only *local* backend that never rejected a real value:
+
+| backend | correct | real values wrongly rejected |
+|---|--:|--:|
+| `llm` (Gemma 4 12B, self-hosted) | 10/10 | **0** |
+| `kev` v9 | 7/10 | **0** |
+| `nli` (large) | 7/10 | 1 |
+| `nli` (base, CPU) | 5/10 | 1 |
+| [`laya`](https://huggingface.co/convaiinnovations/laya) | 4/10 | 3 |
+
+kev answers over HTTP, so if no kev server is reachable the pipeline falls
+back — to `llm` when that layer is already enabled, otherwise to `nli` — and
+logs which it took. Nothing degrades silently.
+
+Even switched on, this stage may raise a candidate's confidence but **not
+delete it**: `allow_downgrade` is false. Measured, letting it delete costs
+more than it saves — adjudication lifted precision 0.437 → 0.628 but dropped
+recall 1.000 → 0.732, ending below the plain baseline. See
+[docs/BENCHMARK.md](docs/BENCHMARK.md#precision-control-backends) for all of
+it, and [docs/MODELS.md](docs/MODELS.md#measured-why-a-local-backend-cannot-drop-a-finding)
+for how to opt in to downgrades once you have fine-tuned one.
 
 ### Mode 2 — llm-only, a.k.a. `llm`
 
