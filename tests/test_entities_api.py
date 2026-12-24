@@ -42,6 +42,23 @@ def client():
     app.dependency_overrides.clear()
 
 
+
+@pytest.fixture(scope="module")
+def email_slug():
+    """Whatever this taxonomy calls the email entity.
+
+    Every edit test below drives one entity through PATCH, revisions and
+    validation. Which entity does not matter -- only that it exists -- but
+    the ID does, and the two shipped sets spell it `email` and
+    `email_address`. See app/core/entity_taxonomy.py's resolve_concept().
+    """
+    from app.core.entity_taxonomy import resolve_concept
+    slug = resolve_concept("email")
+    if slug is None:
+        pytest.skip("this taxonomy has no email entity")
+    return slug
+
+
 def _admin(extra=None):
     h = {"X-Admin-Token": ADMIN}
     if extra:
@@ -50,98 +67,133 @@ def _admin(extra=None):
 
 
 def test_list_returns_the_full_taxonomy(client):
+    """Every entity the loader holds, and no fewer. The count is read from
+    the taxonomy rather than asserted as a literal, because which entity set
+    is loaded is a configuration choice (JG_TAXONOMY_DIR) and the API's job
+    is to return all of whichever one it is."""
+    from app.core.entity_taxonomy import TAXONOMY
+
     r = client.get("/api/v1/entities")
     assert r.status_code == 200
-    assert len(r.json()) >= 130
+    assert {e["slug"] for e in r.json()} == {e.slug for e in TAXONOMY}
 
 
 def test_filter_by_jurisdiction_is_exact_not_substring(client):
-    """SA must not match inside USA — the columns hold comma-separated lists
-    and a naive LIKE '%SA%' would return every US entity."""
-    sa = client.get("/api/v1/entities", params={"jurisdiction": "SA"}).json()
-    assert sa, "expected Saudi entities"
-    assert all(e["jurisdictions"] == "SA" for e in sa)
-    assert {"saudi_national_id", "saudi_iban"} <= {e["slug"] for e in sa}
+    """A short code must not match inside a longer one — the columns hold
+    comma-separated lists and a naive LIKE '%SA%' would return every USA
+    entity. The pair is taken from the data, because which jurisdictions
+    appear depends on the entity set loaded."""
+    everything = client.get("/api/v1/entities").json()
+    codes = {c.strip() for row in everything
+             for c in (row["jurisdictions"] or "").split(",") if c.strip()}
+    pair = next(((a, b) for b in codes for a in codes if a != b and a in b),
+                None)
+    if pair is None:
+        pytest.skip("no jurisdiction code in this taxonomy contains another")
+    short, longer = pair
+
+    rows = client.get("/api/v1/entities",
+                      params={"jurisdiction": short}).json()
+    assert rows, f"expected {short} entities"
+    for row in rows:
+        assert short in [c.strip() for c in row["jurisdictions"].split(",")], (
+            f"{row['slug']} ({row['jurisdictions']}) matched {short} as a "
+            f"substring of {longer}")
 
 
 def test_filter_by_regulation_and_category(client):
+    from app.core.entity_taxonomy import TAXONOMY
+
     pci = client.get("/api/v1/entities", params={"category": "pci"}).json()
-    assert {"payment_card", "cvv"} <= {e["slug"] for e in pci}
+    assert {e["slug"] for e in pci} == {e.slug for e in TAXONOMY
+                                        if e.category == "pci"}
+    assert pci, "expected a pci category in the taxonomy"
     hipaa = client.get("/api/v1/entities", params={"regulation": "HIPAA"}).json()
     assert all("HIPAA" in e["regulations"] for e in hipaa)
 
 
 def test_get_one_entity_in_full(client):
-    e = client.get("/api/v1/entities/saudi_national_id").json()
-    assert e["validator"] == "luhn"
-    assert e["risk"] == "critical"
-    assert e["regulations"] == "PDPL"
-    assert "(?P<value>" in e["regex_patterns"]
+    """A checksummed entity comes back with every field the drawer reads.
+    Chosen from the taxonomy rather than named, so this asserts the API's
+    shape and not one entity set's contents."""
+    from app.core.entity_taxonomy import TAXONOMY
+
+    entry = next((x for x in TAXONOMY
+                  if x.pattern is not None and x.pattern.validator), None)
+    if entry is None:
+        pytest.skip("this taxonomy has no checksum-validated entity")
+
+    e = client.get(f"/api/v1/entities/{entry.slug}").json()
+    assert e["validator"] == entry.pattern.validator
+    assert e["risk"] in {"low", "medium", "high", "critical"}
+    assert e["regex_patterns"]
+    assert e["entity_name"] and e["description"]
 
 
 def test_unknown_entity_is_404(client):
     assert client.get("/api/v1/entities/not_a_real_entity").status_code == 404
 
 
-def test_edit_requires_the_admin_token(client):
-    r = client.patch("/api/v1/entities/cvv", json={"risk": "low"})
+def test_edit_requires_the_admin_token(client, email_slug):
+    r = client.patch(f"/api/v1/entities/{email_slug}", json={"risk": "low"})
     assert r.status_code == 401
 
 
-def test_edit_records_a_revision_and_takes_effect(client):
+def test_edit_records_a_revision_and_takes_effect(client, email_slug):
     """Reads the current value and moves it somewhere else, rather than
     assuming a starting point. Asserting a fixed value makes the test depend
     on database state left by an earlier run: a patch that sets a field to
     what it already holds is correctly a no-op, writes no revision, and then
     the assertion reads a stale row and fails for the wrong reason."""
-    before = client.get("/api/v1/entities/email").json()
+    before = client.get(f"/api/v1/entities/{email_slug}").json()
     target = "low" if before["risk"] != "low" else "high"
 
-    r = client.patch("/api/v1/entities/email", json={"risk": target}, headers=_admin())
+    r = client.patch(f"/api/v1/entities/{email_slug}", json={"risk": target}, headers=_admin())
     assert r.status_code == 200 and r.json()["risk"] == target
 
-    top = client.get("/api/v1/entities/email/revisions").json()[0]
+    top = client.get(f"/api/v1/entities/{email_slug}/revisions").json()[0]
     assert top["field"] == "risk"
     assert top["old_value"] == before["risk"]
     assert top["new_value"] == target
 
     # put it back, and prove the restore itself landed
-    client.patch("/api/v1/entities/email", json={"risk": before["risk"]}, headers=_admin())
-    assert client.get("/api/v1/entities/email").json()["risk"] == before["risk"]
+    client.patch(f"/api/v1/entities/{email_slug}", json={"risk": before["risk"]}, headers=_admin())
+    assert client.get(f"/api/v1/entities/{email_slug}").json()["risk"] == before["risk"]
 
 
-def test_an_uncompilable_pattern_is_rejected_before_it_is_stored(client):
+def test_an_uncompilable_pattern_is_rejected_before_it_is_stored(client, email_slug):
     """A saved pattern that does not compile disables that entity across the
     whole deployment, and the symptom is a missed detection weeks later."""
-    r = client.patch("/api/v1/entities/email",
+    r = client.patch(f"/api/v1/entities/{email_slug}",
                      json={"regex_patterns": "([unclosed"}, headers=_admin())
     assert r.status_code == 400 and "does not compile" in r.json()["detail"]
     # and the stored pattern is untouched
-    assert client.get("/api/v1/entities/email").json()["regex_patterns"] != "([unclosed"
+    assert client.get(f"/api/v1/entities/{email_slug}").json()["regex_patterns"] != "([unclosed"
 
 
-def test_unknown_validator_is_rejected(client):
-    r = client.patch("/api/v1/entities/email",
+def test_unknown_validator_is_rejected(client, email_slug):
+    r = client.patch(f"/api/v1/entities/{email_slug}",
                      json={"validator": "not_a_validator"}, headers=_admin())
     assert r.status_code == 400
 
 
-def test_invalid_category_and_risk_are_rejected(client):
-    assert client.patch("/api/v1/entities/email", json={"category": "nonsense"},
+def test_invalid_category_and_risk_are_rejected(client, email_slug):
+    assert client.patch(f"/api/v1/entities/{email_slug}", json={"category": "nonsense"},
                         headers=_admin()).status_code == 400
-    assert client.patch("/api/v1/entities/email", json={"risk": "extreme"},
+    assert client.patch(f"/api/v1/entities/{email_slug}", json={"risk": "extreme"},
                         headers=_admin()).status_code == 400
 
 
-def test_reset_restores_a_builtin(client):
-    client.patch("/api/v1/entities/pan", json={"description": "temporarily mangled"},
+def test_reset_restores_a_builtin(client, email_slug):
+    base = f"/api/v1/entities/{email_slug}"
+    client.patch(base, json={"description": "temporarily mangled"},
                  headers=_admin())
-    assert client.get("/api/v1/entities/pan").json()["description"] == "temporarily mangled"
-    r = client.post("/api/v1/entities/pan/reset", headers=_admin())
+    assert client.get(base).json()["description"] == "temporarily mangled"
+    r = client.post(f"{base}/reset", headers=_admin())
     assert r.status_code == 200
     assert r.json()["description"] != "temporarily mangled"
     assert any(x["changed_by"] == "admin:reset"
-               for x in client.get("/api/v1/entities/pan/revisions").json())
+               for x in client.get(f"{base}/revisions").json())
 
 
 def test_pattern_test_extracts_the_value_group_not_the_label(client):
