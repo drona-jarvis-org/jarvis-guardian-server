@@ -26,7 +26,7 @@ class Settings(BaseSettings):
 
     # ── App ──────────────────────────────────────────────────────────────────
     app_name: str = "Jarvis Guardian"
-    app_version: str = "2.4.0"
+    app_version: str = "2.5.0"
 
     # Public origin of this server, as a browser reaches it. Used to build the
     # install one-liner and the device-login URL shown to users. Empty means
