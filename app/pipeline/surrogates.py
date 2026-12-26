@@ -224,6 +224,11 @@ _FAMILY_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("address", "street", "city", "postal", "zip"), "address"),
     (("date", "dob", "birth"), "date"),
     (("url", "website", "endpoint"), "url"),
+    # After url, so url_* keeps getting a whole URL. A bare domain had no
+    # rule at all and fell through to the generic token family, so an
+    # anonymised `acme.example.com` came back as `DIFET5SWGW7GX` -- not a
+    # domain, and visibly not one in any document that kept it.
+    (("domain", "hostname", "fqdn"), "domain"),
     (("password",), "password"),
     (("private_key",), "private_key"),
     (("jwt",), "jwt"),
@@ -280,6 +285,8 @@ def _gen_family(family: str, rng: random.Random) -> str:
         return f"{rng.randint(1, 28):02d}/{rng.randint(1, 12):02d}/{rng.randint(1955, 2004)}"
     if family == "url":
         return f"https://{rng.choice(_DOMAIN)}/{_token(8, rng, string.ascii_lowercase)}"
+    if family == "domain":
+        return f"{_token(5, rng, string.ascii_lowercase)}.{rng.choice(_DOMAIN)}"
     if family == "ip":
         return f"10.{rng.randint(0, 255)}.{rng.randint(0, 255)}.{rng.randint(1, 254)}"
     if family == "password":

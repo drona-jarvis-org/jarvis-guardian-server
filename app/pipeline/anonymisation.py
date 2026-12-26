@@ -219,10 +219,31 @@ def contextual_anonymise(chunk: str, entities: list[dict], fixed: dict[str, str]
 
 
 def apply_mapping(text: str, mapping: dict[str, str]) -> str:
-    out = text
-    for orig in sorted(mapping, key=len, reverse=True):
-        out = out.replace(orig, mapping[orig])
-    return out
+    """Substitute every key, in ONE pass.
+
+    Sequential str.replace could not do this. Detection legitimately returns
+    nested spans -- an email_address contains a domain_name, a URL contains a
+    host, a postal address contains a city -- so the mapping holds both the
+    whole and the part. Replacing longest-first then let the shorter key match
+    inside the longer one's own replacement:
+
+        priya.sharma@example.com -> noor.marsh@example.com   (email)
+        example.com              -> U4OJJR1RXMN8             (domain)
+        = noor.marsh@U4OJJR1RXMN8
+
+    which is not an email address, so the realistic surrogate the bank went to
+    the trouble of producing arrived mangled. One regex alternation, longest
+    key first, consumes each match whole and never revisits the text it just
+    wrote, so a part-key can only match where the part really stands alone.
+
+    Both directions use this -- de-anonymisation has the same hazard, one
+    surrogate containing another's text.
+    """
+    if not mapping:
+        return text
+    keys = sorted(mapping, key=len, reverse=True)
+    rx = re.compile("|".join(re.escape(k) for k in keys))
+    return rx.sub(lambda m: mapping[m.group(0)], text)
 
 
 def deanonymise(text: str, reverse_map: dict[str, str]) -> str:
