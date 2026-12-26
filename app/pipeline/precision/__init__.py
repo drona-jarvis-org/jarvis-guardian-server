@@ -77,10 +77,41 @@ BACKENDS = ("auto", "laya", "nli", "kev", "llm", "none")
 _LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1", "0.0.0.0", "kev", "host.docker.internal")
 
 
+def _container_default_gateway() -> str | None:
+    """The address of THIS host, as seen from inside a bridged container.
+
+    A kev server on the host, reached from a container over the docker
+    bridge, is addressed by the gateway's IP -- 172.17.0.1 on a stock
+    install, but Docker picks the subnet, so it is not a constant and
+    cannot be hard-coded in the list above. By hostname alone that address
+    is indistinguishable from a machine across the network, so a genuinely
+    local kev was reported as "not local" and `auto` refused to select it.
+
+    Deliberately NOT "any RFC1918 address is local". Another box on the
+    same private network is private and is not this host, and getting that
+    wrong would silently send scanned text off the machine in the one mode
+    whose whole contract is that it does not.
+    """
+    try:
+        with open("/proc/net/route", encoding="ascii") as fh:
+            for line in fh.read().splitlines()[1:]:
+                parts = line.split()
+                # destination 00000000 is the default route; gateway is
+                # little-endian hex.
+                if len(parts) > 2 and parts[1] == "00000000":
+                    raw = int(parts[2], 16)
+                    return ".".join(str((raw >> (8 * i)) & 0xFF) for i in range(4))
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def _is_local_url(url: str) -> bool:
     from urllib.parse import urlparse
     host = (urlparse(url).hostname or "").lower()
-    return host in _LOCAL_HOSTS or host.endswith(".localhost")
+    if host in _LOCAL_HOSTS or host.endswith(".localhost"):
+        return True
+    return bool(host) and host == _container_default_gateway()
 
 
 def resolve() -> str:

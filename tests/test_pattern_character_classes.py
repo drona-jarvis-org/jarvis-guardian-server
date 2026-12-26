@@ -196,3 +196,36 @@ def test_the_span_guard_leaves_unknown_types_alone():
     from app.pipeline import span_sanity
     assert not span_sanity.is_implausible("some_new_entity", "AB12,+91 98200")
     assert span_sanity.is_implausible("person_name", "AB12,+91 98200")
+
+
+def test_the_host_gateway_counts_as_local(monkeypatch, tmp_path):
+    """A kev server on the host, reached over the docker bridge, is local.
+
+    It is addressed by the bridge gateway's IP, which Docker chooses, so it
+    cannot be in a fixed allowlist. Reporting it as remote made `auto`
+    refuse a kev that never left the machine.
+    """
+    from app.pipeline import precision
+
+    route = tmp_path / "route"
+    route.write_text(
+        "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n"
+        "eth0\t00000000\t010011AC\t0003\t0\t0\t0\t00000000\n"
+    )
+    real_open = open
+
+    def fake_open(path, *a, **kw):
+        if str(path) == "/proc/net/route":
+            return real_open(route, *a, **kw)
+        return real_open(path, *a, **kw)
+
+    monkeypatch.setattr("builtins.open", fake_open)
+    # 010011AC is little-endian: AC.11.00.01 read low byte first.
+    assert precision._container_default_gateway() == "172.17.0.1"
+    assert precision._is_local_url("http://172.17.0.1:8009")
+    # A different private address is NOT this host, even on the same /24.
+    assert not precision._is_local_url("http://172.17.0.9:8009")
+    assert not precision._is_local_url("http://10.0.0.5:8009")
+    # The fixed names still work.
+    assert precision._is_local_url("http://kev:8009")
+    assert precision._is_local_url("http://127.0.0.1:8009")
