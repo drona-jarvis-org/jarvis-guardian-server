@@ -229,3 +229,54 @@ def test_the_host_gateway_counts_as_local(monkeypatch, tmp_path):
     # The fixed names still work.
     assert precision._is_local_url("http://kev:8009")
     assert precision._is_local_url("http://127.0.0.1:8009")
+
+
+def test_a_masked_credential_does_not_look_like_a_credential(monkeypatch):
+    """Masking strikes the secret out; it does not invent another one.
+
+    This used to run credentials through the surrogate bank, so an AWS
+    secret came back as a different string of the same shape -- realistic,
+    readable, and impossible to tell from the real thing. A model handed
+    one has no way to know the key is fiction and will act on it.
+
+    Detection is stubbed: what is under test is what mask() DOES with a
+    finding, not whether the pipeline can find one.
+    """
+    from app.services import guardian_service
+
+    sample = ("Here is the deploy config, check the syntax:\n"
+              "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE\n"
+              "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")
+    findings = [
+        {"type": "aws_access_key_id", "value": "AKIAIOSFODNN7EXAMPLE"},
+        {"type": "aws_secret_access_key",
+         "value": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"},
+    ]
+    monkeypatch.setattr(guardian_service, "_findings",
+                        lambda content: (findings, True))
+
+    out = guardian_service.mask(sample)["masked"]
+
+    # The secrets are gone.
+    assert "AKIAIOSFODNN7EXAMPLE" not in out
+    assert "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY" not in out
+    # Everything around them survives: this is a mask, not a redaction of
+    # the whole line. The variable name is what makes the config readable.
+    assert "AWS_ACCESS_KEY_ID=" in out
+    assert "AWS_SECRET_ACCESS_KEY=" in out
+    assert "check the syntax" in out
+    # And it is unmistakably masked, in the same glyph regex_bank already
+    # recognises when something else masked an identifier.
+    assert "*" in out
+    for line in out.splitlines():
+        if "=" in line:
+            value = line.split("=", 1)[1]
+            assert set(value) == {"*"}, f"value not fully masked: {value!r}"
+
+
+def test_a_very_long_secret_does_not_become_a_wall_of_asterisks():
+    """A private key is thousands of characters. Length is not preserved."""
+    from app.services.guardian_service import _MASK_MAX, _masked_literal
+
+    assert _masked_literal("short") == "*" * 5
+    assert len(_masked_literal("x" * 5000)) == _MASK_MAX

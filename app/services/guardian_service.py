@@ -92,21 +92,50 @@ def extract(content: str, reason: str = "") -> dict:
     return {"literals": list(seen), "backend_ok": ran}
 
 
-def mask(content: str, reason: str = "") -> dict:
-    """{masked, backend_ok} — content with credential VALUES replaced.
+# What a masked credential is written with. The same set regex_bank already
+# recognises when it sees an identifier that someone else masked, so masked
+# output of ours reads as masked to our own detectors on the way back in.
+_MASK_GLYPH = "*"
+# A private key is thousands of characters; a faithful length would be a wall
+# of asterisks that destroys the shape of the file it sits in.
+_MASK_MAX = 24
 
-    Uses the configured anonymisation strategy, so a bank-backed install gets
-    a realistic replacement here too and the masked text stays readable.
+
+def _masked_literal(value: str) -> str:
+    """A credential written so it reads as REMOVED, not as another secret."""
+    return _MASK_GLYPH * min(len(value), _MASK_MAX) if value else value
+
+
+def mask(content: str, reason: str = "") -> dict:
+    """{masked, backend_ok} — content with credential VALUES struck out.
+
+    Masking is not anonymisation, and this used to do anonymisation. It ran
+    credentials through the surrogate bank, so an AWS secret came back as a
+    different string of exactly the same shape -- realistic, readable, and
+    indistinguishable from the real thing. Three problems with that, in
+    rising order:
+
+      - Nobody reading the output can tell it was masked at all.
+      - A model handed `AWS_ACCESS_KEY_ID=AKIA4W0VNTKBJB6406AG` has no way
+        to know that key is fiction, and will reason about it, quote it back
+        and write it into files as though it were live.
+      - A realistic stand-in for a secret is the one case where the stand-in
+        is worth as much as the thing: it unlocks nothing, so every property
+        that makes a surrogate useful for a NAME is useless here.
+
+    That is why the credential gate is a separate thing from anonymisation.
+    The keys, the structure and everything around the value survive -- only
+    the secret goes, and it goes visibly.
+
     Substitution is a deterministic string replace, never a rewrite.
     """
     findings, ran = _findings(content)
     if not findings:
         return {"masked": content, "backend_ok": ran}
     if settings.anonymisation_strategy == "tag":
+        # Tags are already unmistakable, and some callers parse them.
         mapping = anonymisation.tag_anonymise(findings, {})
     else:
-        # 'llm' is deliberately not offered here. The gate runs on content
-        # already judged to hold credentials; sending it to a provider to
-        # invent replacements would send the secret off the host to mask it.
-        mapping = anonymisation.bank_anonymise(content, findings, {})
+        mapping = {f["value"]: _masked_literal(f["value"])
+                   for f in findings if f.get("value")}
     return {"masked": anonymisation.apply_mapping(content, mapping), "backend_ok": ran}
