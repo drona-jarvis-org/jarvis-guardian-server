@@ -257,25 +257,68 @@ shipped as options because nothing here has measured them.
 
 ## 5. The Seclore fine-tuned checkpoints
 
-Six NER slots and the decision model carry Seclore repo ids in
+Eight NER slots and the decision model carry Seclore repo ids in
 `config.yml`. **All ship `enabled: false`, because the repos are gated** — a
 slot on by default that cannot pull its weights fails at startup for
-everyone without access, with an error that explains nothing. `hf_repo`
+everyone without access, with an error that explains nothing. Every value
 accepts a path on disk as readily as a repo id, which is how these were
-measured.
+measured; see *Running from local checkpoints* below.
+
+One slot per repo. `-base` and `-vl` used to borrow slots 2 and 3, which
+left `contextual-ner-seclore-2` and `-3` with no way to be named at all.
 
 | slot | repo | state |
 |---|---|---|
-| `pattern_ner_1..3` | `seclore-ai-labs/pattern-ner-seclore-{1,2,3}` | GLiNER, load and run |
-| `contextual_ner_1..2` | `seclore-ai-labs/contextual-ner-seclore-{1,base}` | GLiNER, load and run |
-| `contextual_ner_3` | `seclore-ai-labs/contextual-ner-seclore-vl` | **cannot load** — GLiNER2 architecture, needs the separate `gliner2` library; no adapter yet |
+| `pattern_1..3` | `seclore-ai-labs/pattern-ner-seclore-{1,2,3}` | GLiNER, load and run |
+| `contextual_1..3` | `seclore-ai-labs/contextual-ner-seclore-{1,2,3}` | GLiNER, load and run |
+| `contextual_base` | `seclore-ai-labs/contextual-ner-seclore-base` | GLiNER, loads and runs |
+| `contextual_vl` | `seclore-ai-labs/contextual-ner-seclore-vl` | **cannot load** — GLiNER2 architecture, needs the separate `gliner2` library; no adapter yet |
 | `kev_model` | `seclore-ai-labs/seclore-decision-model-1` (kev v9) | LoRA + pointer head on `Qwen/Qwen3.5-4B-Base` |
 | `nli_repo` | `seclore-ai-labs/seclore-nli-1` | same weights as the public `MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli` |
 
-With the five loadable checkpoints enabled, gold-tier recall reaches
-**1.000** against 0.948 — no gold entity is missed, and all 51 are covered
-rather than 50 — while precision falls to 0.437. Treat the ensemble as a
-recall instrument, paired with adjudication, not as a drop-in upgrade.
+Seven of the eight load. All seven have been brought up together on one
+host and served detections.
+
+The published recall and precision figures — gold-tier recall **1.000**
+against 0.948, with micro precision falling to 0.437 — were measured with
+**five** checkpoints enabled, before slots 2 and 3 existed. They are not
+restated here for seven, because seven has not been measured. Treat the
+ensemble as a recall instrument, paired with adjudication, not as a
+drop-in upgrade.
+
+### Running from local checkpoints
+
+Every slot above (and `nli_repo`) takes a filesystem path. In Docker the
+path has to exist *inside* the container, so mount the directory holding
+them:
+
+```bash
+JG_LOCAL_MODELS=/srv/checkpoints        # read-only at /local-models
+JG_PATTERN_NER_1_REPO=/local-models/gliner_pii/model
+```
+
+Two things that are easy to get wrong:
+
+- **A checkpoint reached through a symlink.** If a checkpoint directory
+  links to another disk, that disk must be mounted in the container *at
+  the same absolute path* — a symlink does not care what you named the
+  mount. GLiNER reports the dangling case as an invalid Hub repo id,
+  naming the path you gave rather than the target it could not follow.
+- **The base encoder.** Each checkpoint carries its own weights but still
+  resolves a base encoder (`microsoft/deberta-v3-large`,
+  `mdeberta-v3-base`). Offline, point `HF_HOME` at a cache that has them.
+
+`kev` is the exception: it is not loaded in-process. The checkpoint goes
+to the kev *server* and is only named here —
+
+```bash
+KEV_MODEL_REPO=/local-models/kev_seclore_v9   # what the server loads
+JG_PRECISION_KEV_MODEL=kev_seclore_v9         # what the engine asks for
+```
+
+— and setting one without the other is the usual mistake. The server
+echoes whatever name it is sent, so the second is what lands in the audit
+trail: name the weights that actually answered.
 
 ---
 

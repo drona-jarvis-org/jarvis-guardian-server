@@ -203,12 +203,22 @@ Set `JG_OFFLINE=true`. The entrypoint then refuses to download anything and
 fails loudly if a model it needs is missing, rather than hanging on a network
 that will not answer.
 
-Pre-seed the model volume from a machine that does have access:
+Pre-seed the model volume from a machine that does have access. The layout
+matters: the container puts `/models/spacy` on `PYTHONPATH` and reads
+Hugging Face weights from `HF_HOME`, so each piece has exactly one place it
+is looked for.
 
 ```bash
 # on a connected machine
 pip download -d ./wheels -r requirements.txt
-python -m spacy download en_core_web_lg
+
+# spaCy: --target, NOT a plain `spacy download`. A plain download installs
+# into THAT machine's site-packages, which is not what gets copied across --
+# the model looks seeded and the container still tries to fetch it.
+# --no-deps keeps it to the model itself: everything it depends on is
+# already in the image, and a second copy on PYTHONPATH shadows it.
+python -m spacy download en_core_web_lg --target ./models/spacy --no-deps
+
 python - <<'PY'
 from huggingface_hub import snapshot_download
 snapshot_download("urchade/gliner_multi_pii-v1", local_dir="./models/gliner")
@@ -218,6 +228,10 @@ PY
 docker run --rm -v jarvis-guardian_models:/models -v "$PWD/models:/src" \
   alpine cp -r /src/. /models/
 ```
+
+Checkpoints you already hold on disk do not belong on this volume at all --
+mount the directory instead, with `JG_LOCAL_MODELS`. See *Running from
+local checkpoints* in [MODELS.md](MODELS.md).
 
 Simplest of all: run `JG_MODE=regex`. It loads no model at all, starts in
 about a second, and needs no preparation — at the cost of the 16 entities that
