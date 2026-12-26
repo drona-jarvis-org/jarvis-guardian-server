@@ -39,7 +39,13 @@ if [ "$need_spacy" = true ]; then
     mkdir -p "$SPACY_DIR"
     # Trailing arguments are handed to pip. --target puts the package on the
     # volume; PYTHONPATH above is what makes it importable afterwards.
-    python -m spacy download "$SPACY_MODEL" --target "$SPACY_DIR" --no-cache-dir
+    #
+    # --no-deps is load-bearing. --target does not consider what is already
+    # installed, so without it pip copies spacy and its whole dependency
+    # tree onto the volume beside the model -- about a gigabyte of second
+    # copies that then SHADOW the venv's own versions on PYTHONPATH. The
+    # model wheel is the only thing missing; the engine already has the rest.
+    python -m spacy download "$SPACY_MODEL" --target "$SPACY_DIR" --no-deps --no-cache-dir
     python -c "import spacy,sys; spacy.util.get_package_path('$SPACY_MODEL')" >/dev/null 2>&1 || {
       log "ERROR: $SPACY_MODEL still not importable from $SPACY_DIR after download."
       exit 1
