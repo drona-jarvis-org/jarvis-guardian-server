@@ -30,7 +30,7 @@ start because a cache was missing would be a worse scanner.
 """
 from __future__ import annotations
 
-import hashlib
+import importlib
 import json
 import logging
 import sqlite3
@@ -72,31 +72,6 @@ def _side_conn() -> sqlite3.Connection:
     return conn
 
 
-class _PlainTextExtractor:
-    """The scan text is already text, so there is nothing to extract.
-
-    Deduper's default extractor is a Tika client, which means a Java service
-    on :9998 -- the right dependency for a corpus of PDFs and Office files,
-    and the wrong one here: what arrives at a scan endpoint is a string the
-    caller already decoded. Routing it through Tika would add an external
-    service to parse something we hold in memory, and make every scan fail
-    when that service is down.
-
-    This is the library's own `extractor` injection point, not a
-    reimplementation -- shingling, MinHash, LSH banding and tiering all
-    remain jarvis-dedup's.
-    """
-
-    def extract_bytes(self, data: bytes, name: str = "document"):
-        from jarvis_dedup.extract import Extraction
-        return Extraction(text=data.decode("utf-8", "replace"),
-                          content_type="text/plain", parsers=["passthrough"])
-
-    def extract(self, path, name: str = ""):
-        from pathlib import Path as _P
-        return self.extract_bytes(_P(path).read_bytes(), name or str(path))
-
-
 def _get_deduper():
     """The library's Deduper, or None with the reason logged once."""
     global _deduper, _unavailable
@@ -109,6 +84,23 @@ def _get_deduper():
         log.info("dedup cache off: jarvis-dedup is not installed (%s). Scans "
                  "run normally; `pip install jarvis-dedup` to enable it.", exc)
         return None
+    # The cache indexes text it already holds, so it needs the library's
+    # plain-text path: Deduper.add_text, and the tier constants at the
+    # package root. Before those existed a caller had to hand-roll a
+    # one-item Source and a pass-through extractor to avoid Tika, and
+    # compare tiers against string literals that are easy to get wrong.
+    # An older library is not an error -- the cache simply reports itself
+    # off, exactly as it does when the library is absent.
+    missing = [n for n in ("IDENTICAL", "SAME_CONTENT")
+               if not hasattr(importlib.import_module("jarvis_dedup"), n)]
+    if not hasattr(Deduper, "add_text"):
+        missing.append("Deduper.add_text")
+    if missing:
+        _unavailable = f"jarvis-dedup is missing {', '.join(missing)}"
+        log.info("dedup cache off: this jarvis-dedup is too old (%s). "
+                 "Scans run normally; upgrade to get the cache.", _unavailable)
+        return None
+
     try:
         store = Path(settings.dedup_cache_dir) / "fingerprints.sqlite3"
         store.parent.mkdir(parents=True, exist_ok=True)
@@ -116,7 +108,6 @@ def _get_deduper():
             store=f"sqlite:///{store}",
             threshold=settings.dedup_threshold,
             with_text=False,          # never persist extracted text
-            extractor=_PlainTextExtractor(),
         )
     except Exception as exc:          # a bad DSN, an unwritable dir
         _unavailable = str(exc)
@@ -129,37 +120,6 @@ def enabled(text: str) -> bool:
     return (settings.dedup_cache_enabled
             and len(text) >= MIN_CHARS
             and _get_deduper() is not None)
-
-
-def _as_source(text: str, name: str):
-    """A one-item in-memory Source.
-
-    add_source is the library's own no-disk path -- it reads items as bytes
-    and extracts them without ever writing a temp file. Using it keeps the
-    promise that scanned content never lands on disk; add_file would have
-    required writing the document out first, which is the one thing this
-    cache must not do.
-    """
-    from jarvis_dedup.sources.base import Source, SourceItem
-
-    data = text.encode("utf-8", "replace")
-    digest = hashlib.sha256(data).hexdigest()
-
-    class _InMemory(Source):
-        scheme = "jarvis-guardian"
-
-        def list(self):
-            yield SourceItem(key=digest, name=name, size=len(data),
-                             content_hash=digest)
-
-        def read(self, item):
-            return data
-
-        def open(self, item):
-            import io
-            return io.BytesIO(data)
-
-    return _InMemory(), digest
 
 
 def lookup(text: str) -> CachedVerdict | None:
@@ -180,10 +140,10 @@ def lookup(text: str) -> CachedVerdict | None:
         log.warning("dedup lookup failed, scanning normally: %s", exc)
         return None
 
-    # The library's own constants, not string literals -- its tiers are
-    # hyphenated ("same-content"), and a literal with an underscore matched
+    # The library's own constants, never string literals: the tiers are
+    # hyphenated ("same-content"), so a literal with an underscore matches
     # nothing while looking perfectly correct.
-    from jarvis_dedup.api import IDENTICAL, SAME_CONTENT
+    from jarvis_dedup import IDENTICAL, SAME_CONTENT
 
     exact = {IDENTICAL, SAME_CONTENT}
     for m in matches:
@@ -214,14 +174,13 @@ def remember(text: str, findings: list[dict]) -> None:
     message = (f"{len(findings)} finding(s) across {len(types)} entity type(s)"
                if findings else "no sensitive data found")
     try:
-        source, digest = _as_source(text, name="scan.txt")
         with _lock:
-            dd.add_source(source)
+            file_id = dd.add_text(text, name="scan")
         with _side_conn() as conn:
             conn.execute(
                 "INSERT OR REPLACE INTO verdicts (file_id, types, message, ts) "
                 "VALUES (?, ?, ?, strftime('%s','now'))",
-                (digest, json.dumps(types), message))
+                (file_id, json.dumps(types), message))
     except Exception as exc:
         # A cache that cannot write must not fail the scan that produced the
         # answer -- the caller already has a correct result in hand.

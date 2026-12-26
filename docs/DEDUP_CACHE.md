@@ -57,14 +57,23 @@ person's data as found and the right person's as absent.
 **A clean verdict is cached too.** Re-scanning a known-clean export through
 seven models buys nothing.
 
-## No Tika
+## What it needs from jarvis-dedup
 
-`Deduper`'s default extractor is a Tika client, which means a Java service on
-`:9998`. That is the right dependency for a corpus of PDFs and the wrong one
-here — what arrives at a scan endpoint is a string the caller already decoded.
-The cache passes a plain-text extractor through the library's own `extractor`
-argument, so there is no external service and no scan fails because one is
-down. Shingling, MinHash, LSH and tiering remain jarvis-dedup's.
+`jarvis-dedup >= 0.4.0`, for two things:
+
+- **`Deduper.add_text(text, name=...)`** — the cache indexes text it already
+  holds. Without a text entry point the alternatives are writing the document
+  to a temp file, which is the one thing a cache that promises not to store
+  content must not do, or going through Tika: a Java service on `:9998` to
+  parse a string already in memory, and a scan that fails whenever it is down.
+- **`IDENTICAL` / `SAME_CONTENT` at the package root** — `Match.tier` is a
+  string and the values are hyphenated, so a literal `"same_content"` matches
+  nothing while looking perfectly correct. The cache imports the constants
+  instead of writing them out.
+
+An older release is not an error. The cache checks for both at startup and
+reports itself off with one log line naming what is missing, exactly as it
+does when the library is absent.
 
 ## Failure behaviour
 

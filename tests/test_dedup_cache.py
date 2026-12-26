@@ -5,6 +5,29 @@ import pytest
 
 from app.services import dedup_cache
 
+
+def _has_plaintext_api() -> bool:
+    """Does the installed jarvis-dedup expose the plain-text path?
+
+    The cache needs Deduper.add_text and the tier constants at the package
+    root. On an older release it reports itself off by design, so the tests
+    that exercise a working cache have nothing to assert.
+    """
+    try:
+        import jarvis_dedup
+    except ImportError:
+        return False
+    return (hasattr(jarvis_dedup, "IDENTICAL")
+            and hasattr(jarvis_dedup, "SAME_CONTENT")
+            and hasattr(jarvis_dedup.Deduper, "add_text"))
+
+
+_needs_plaintext_api = pytest.mark.skipif(
+    not _has_plaintext_api(),
+    reason="jarvis-dedup lacks add_text / tier constants; cache is off by design",
+)
+
+
 BIG = ("Patient discharge summary. " * 60) + "PAN ABCDE1234F, email a@b.com."
 SMALL = "PAN ABCDE1234F"
 
@@ -47,8 +70,9 @@ def test_remember_stores_types_but_never_values(monkeypatch):
     stored = {}
 
     class _FakeDeduper:
-        def add_source(self, source):
+        def add_text(self, text, name=""):
             stored["indexed"] = True
+            return "file-id-1"
 
     monkeypatch.setattr(dedup_cache, "_get_deduper", lambda: _FakeDeduper())
     findings = [{"type": "in_pan", "value": "ABCDE1234F"},
@@ -67,8 +91,8 @@ def test_remember_stores_types_but_never_values(monkeypatch):
 
 def test_the_document_text_is_not_stored_either(monkeypatch):
     class _FakeDeduper:
-        def add_source(self, source):
-            pass
+        def add_text(self, text, name=""):
+            return "file-id-1"
 
     monkeypatch.setattr(dedup_cache, "_get_deduper", lambda: _FakeDeduper())
     dedup_cache.remember(BIG, [{"type": "in_pan", "value": "ABCDE1234F"}])
@@ -76,6 +100,7 @@ def test_the_document_text_is_not_stored_either(monkeypatch):
     assert b"Patient discharge summary" not in raw
 
 
+@_needs_plaintext_api
 def test_only_exact_tiers_answer_from_cache(monkeypatch):
     """A near-duplicate is a DIFFERENT document -- the usual difference
     between two copies of a form is the person named on it, so answering a
@@ -88,8 +113,7 @@ def test_only_exact_tiers_answer_from_cache(monkeypatch):
 
     class _FakeDeduper:
         def find_similar(self, text, limit=None):
-            from jarvis_dedup.api import NEAR_DUPLICATE
-            return [_M(NEAR_DUPLICATE)]
+            return [_M("near-duplicate")]
 
     monkeypatch.setattr(dedup_cache, "_get_deduper", lambda: _FakeDeduper())
     assert dedup_cache.lookup(BIG) is None
@@ -107,7 +131,7 @@ def test_a_lookup_failure_falls_back_to_scanning(monkeypatch):
 
 def test_a_remember_failure_does_not_lose_the_scan(monkeypatch):
     class _Boom:
-        def add_source(self, source):
+        def add_text(self, text, name=""):
             raise RuntimeError("disk full")
 
     monkeypatch.setattr(dedup_cache, "_get_deduper", lambda: _Boom())
@@ -119,9 +143,12 @@ def test_a_remember_failure_does_not_lose_the_scan(monkeypatch):
 # itself, because the thing most likely to break is the assumption that
 # add_source indexes in-memory bytes and find_similar then recognises them.
 
-jarvis_dedup = pytest.importorskip("jarvis_dedup")
+# The cache needs the library's plain-text path (Deduper.add_text) and its
+# tier constants at the package root. On an older jarvis-dedup the cache
+# reports itself off by design, so these have nothing to exercise.
 
 
+@_needs_plaintext_api
 def test_a_document_is_recognised_on_its_second_submission():
     findings = [{"type": "in_pan", "value": "ABCDE1234F"},
                 {"type": "email_address", "value": "priya@example.com"}]
@@ -131,21 +158,23 @@ def test_a_document_is_recognised_on_its_second_submission():
 
     hit = dedup_cache.lookup(BIG)
     assert hit is not None, "the same document was not recognised"
-    from jarvis_dedup.api import IDENTICAL, SAME_CONTENT
+    from jarvis_dedup import IDENTICAL, SAME_CONTENT
     assert hit.tier in (IDENTICAL, SAME_CONTENT)
     assert sorted(hit.types) == ["email_address", "in_pan"]
     assert "2 finding(s)" in hit.message
 
 
+@_needs_plaintext_api
 def test_a_different_document_is_not_a_hit():
     dedup_cache.remember(BIG, [{"type": "in_pan", "value": "ABCDE1234F"}])
     other = ("Quarterly revenue commentary. " * 60) + "No personal data here."
     assert dedup_cache.lookup(other) is None
 
 
+@_needs_plaintext_api
 def test_indexing_writes_no_document_text_to_disk(tmp_path):
-    """add_source is used precisely so content never lands on disk. If the
-    library ever changed to spool through a temp file this would catch it."""
+    """add_text must not spool the document through a temp file. If the
+    library ever changed to do that, this catches it."""
     dedup_cache.remember(BIG, [{"type": "in_pan", "value": "ABCDE1234F"}])
     needle = b"Patient discharge summary"
     for p in tmp_path.rglob("*"):
@@ -153,6 +182,7 @@ def test_indexing_writes_no_document_text_to_disk(tmp_path):
             assert needle not in p.read_bytes(), f"document text found in {p.name}"
 
 
+@_needs_plaintext_api
 def test_a_clean_document_caches_its_clean_verdict():
     """'Nothing found' is worth caching too -- re-scanning a known-clean
     export through seven models buys nothing."""
