@@ -121,6 +121,16 @@ And the agent itself, on the machine:
 | [URL guard](docs/screenshots/16-agent-url-guard.png) | a download from a host nobody whitelisted |
 | [Masked shell command](docs/screenshots/17-agent-codex-masked-command.png) | the token replaced, the URL intact, the command still valid |
 
+Anonymise, mask and block apply to all three ways content reaches a model —
+[what happens, and where](docs/screenshots/22-what-happens-where.png):
+
+| | |
+|---|---|
+| **[In chat](docs/screenshots/18-chat-anonymise-deanonymise.png)** | anonymise and de-anonymise — typed, sent, answered, restored |
+| [In chat](docs/screenshots/19-chat-mask-and-block.png) | mask a secret, or block the prompt |
+| [A file the IDE reads](docs/screenshots/20-file-block-and-mask.png) | refused, or handed a masked copy |
+| [A tool or MCP result](docs/screenshots/21-tool-mcp.png) | anonymised, masked, or withheld on the way back |
+
 ---
 
 ## Three ways to put it in the path

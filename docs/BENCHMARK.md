@@ -342,6 +342,31 @@ a command line. Every string in them was recorded from the agent running
 against this stack -- reproduce them with
 `python scripts/agent_demo_cases.py`.
 
+### Every remediation, on every medium
+
+Three things reach a model from an IDE, and three different hooks guard
+them. [What happens, and where](screenshots/22-what-happens-where.png) is
+the grid; these are the cells:
+
+| medium | the screen |
+|---|---|
+| **chat** | [anonymise, then de-anonymise](screenshots/18-chat-anonymise-deanonymise.png) -- typed, sent, answered, restored; the model never sees a real identifier and the developer never sees a fake one |
+| **chat** | [mask, and block](screenshots/19-chat-mask-and-block.png) -- a secret replaced, and the same prompt stopped outright |
+| **a file read** | [block, and mask-send](screenshots/20-file-block-and-mask.png) -- policy, not a dialog; the IDE is refused the file or handed a masked copy |
+| **a tool / MCP result** | [anonymise, mask, withhold](screenshots/21-tool-mcp.png) -- what an MCP server returns, on the way back |
+
+Two things those screens are careful about. A file is never pseudonymised:
+a pseudonymised credential unlocks nothing and a pseudonymised config is a
+lie the model would act on, so the only choices are block and mask.
+De-anonymisation needs the masking gateway -- without it the agent says so
+in the prompt rather than letting the developer assume a restore is coming.
+
+Reproduce the whole grid:
+
+```bash
+python scripts/agent_medium_matrix.py --json matrix.json
+```
+
 The dashboard shots carry 44 real events ingested through the agent's own
 `/api/v1/ingest` endpoint across Claude Code, Cursor and Codex CLI — 8 blocks,
 19 masks, and the anonymise / mask+anonymise / mask-all / gateway-mask
