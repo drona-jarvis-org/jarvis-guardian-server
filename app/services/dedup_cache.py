@@ -30,7 +30,7 @@ start because a cache was missing would be a worse scanner.
 """
 from __future__ import annotations
 
-import importlib
+import hashlib
 import json
 import logging
 import sqlite3
@@ -84,19 +84,16 @@ def _get_deduper():
         log.info("dedup cache off: jarvis-dedup is not installed (%s). Scans "
                  "run normally; `pip install jarvis-dedup` to enable it.", exc)
         return None
-    # The cache indexes text it already holds, so it needs the library's
-    # plain-text path: Deduper.add_text, and the tier constants at the
-    # package root. Before those existed a caller had to hand-roll a
-    # one-item Source and a pass-through extractor to avoid Tika, and
-    # compare tiers against string literals that are easy to get wrong.
-    # An older library is not an error -- the cache simply reports itself
-    # off, exactly as it does when the library is absent.
-    missing = [n for n in ("IDENTICAL", "SAME_CONTENT")
-               if not hasattr(importlib.import_module("jarvis_dedup"), n)]
-    if not hasattr(Deduper, "add_text"):
-        missing.append("Deduper.add_text")
+    # The cache indexes text it already holds and probes without writing,
+    # so it needs the library's plain-text pair: add_text and its read-only
+    # twin check. Before those existed a caller had to hand-roll a one-item
+    # Source and a pass-through extractor to keep Tika out of the path.
+    # An older library is not an error -- the cache reports itself off,
+    # exactly as it does when the library is absent.
+    missing = [n for n in ("add_text", "check") if not hasattr(Deduper, n)]
     if missing:
-        _unavailable = f"jarvis-dedup is missing {', '.join(missing)}"
+        _unavailable = ("jarvis-dedup is missing Deduper."
+                        + ", Deduper.".join(missing))
         log.info("dedup cache off: this jarvis-dedup is too old (%s). "
                  "Scans run normally; upgrade to get the cache.", _unavailable)
         return None
@@ -135,15 +132,19 @@ def lookup(text: str) -> CachedVerdict | None:
         return None
     try:
         with _lock:
-            matches = dd.find_similar(text, limit=5)
+            # check(), not find_similar(): the read-only twin. A lookup must
+            # not index the text it is asking about, or every first scan
+            # would seed the corpus before its verdict even existed.
+            matches = dd.check(text, limit=5)
     except Exception as exc:
         log.warning("dedup lookup failed, scanning normally: %s", exc)
         return None
 
     # The library's own constants, never string literals: the tiers are
     # hyphenated ("same-content"), so a literal with an underscore matches
-    # nothing while looking perfectly correct.
-    from jarvis_dedup import IDENTICAL, SAME_CONTENT
+    # nothing while looking perfectly correct. They are not re-exported at
+    # the package root as of 0.4.0, hence the .api path.
+    from jarvis_dedup.api import IDENTICAL, SAME_CONTENT
 
     exact = {IDENTICAL, SAME_CONTENT}
     for m in matches:
@@ -174,8 +175,12 @@ def remember(text: str, findings: list[dict]) -> None:
     message = (f"{len(findings)} finding(s) across {len(types)} entity type(s)"
                if findings else "no sensitive data found")
     try:
+        # The key is the caller's to choose, and a content hash is the
+        # right one: re-submitting the same document overwrites its entry
+        # instead of growing a second copy of the same fingerprint.
+        key = hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
         with _lock:
-            file_id = dd.add_text(text, name="scan")
+            file_id = dd.add_text(key, text, name="scan")
         with _side_conn() as conn:
             conn.execute(
                 "INSERT OR REPLACE INTO verdicts (file_id, types, message, ts) "

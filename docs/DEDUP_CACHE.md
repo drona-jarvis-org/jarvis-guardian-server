@@ -59,21 +59,28 @@ seven models buys nothing.
 
 ## What it needs from jarvis-dedup
 
-`jarvis-dedup >= 0.4.0`, for two things:
+`jarvis-dedup >= 0.4.0`, for the plain-text pair:
 
-- **`Deduper.add_text(text, name=...)`** — the cache indexes text it already
-  holds. Without a text entry point the alternatives are writing the document
-  to a temp file, which is the one thing a cache that promises not to store
-  content must not do, or going through Tika: a Java service on `:9998` to
-  parse a string already in memory, and a scan that fails whenever it is down.
-- **`IDENTICAL` / `SAME_CONTENT` at the package root** — `Match.tier` is a
-  string and the values are hyphenated, so a literal `"same_content"` matches
-  nothing while looking perfectly correct. The cache imports the constants
-  instead of writing them out.
+- **`Deduper.add_text(key, text, name=...)`** — indexes text the caller
+  already holds, with no Tika. Without it the alternatives are writing the
+  document to a temp file, which is the one thing a cache that promises not
+  to store content must not do, or a Java service on `:9998` to parse a
+  string already in memory. The key is ours to choose and is the content
+  hash, so re-submitting a document overwrites its entry rather than
+  growing a second copy of the same fingerprint.
+- **`Deduper.check(text)`** — the read-only twin. A lookup must not index
+  the text it is asking about, or every first scan would seed the corpus
+  before its verdict existed.
 
 An older release is not an error. The cache checks for both at startup and
 reports itself off with one log line naming what is missing, exactly as it
 does when the library is absent.
+
+The tier constants (`IDENTICAL`, `SAME_CONTENT`) come from
+`jarvis_dedup.api`; they are not re-exported at the package root as of
+0.4.0. `Match.tier` is a plain string and the values are hyphenated, so the
+cache imports the constants rather than writing `"same_content"`, which
+matches nothing while looking perfectly correct.
 
 ## Failure behaviour
 

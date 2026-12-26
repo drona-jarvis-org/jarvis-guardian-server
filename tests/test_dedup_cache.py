@@ -9,17 +9,16 @@ from app.services import dedup_cache
 def _has_plaintext_api() -> bool:
     """Does the installed jarvis-dedup expose the plain-text path?
 
-    The cache needs Deduper.add_text and the tier constants at the package
-    root. On an older release it reports itself off by design, so the tests
-    that exercise a working cache have nothing to assert.
+    The cache needs Deduper.add_text and its read-only twin check. On an
+    older release it reports itself off by design, so the tests that
+    exercise a working cache have nothing to assert.
     """
     try:
         import jarvis_dedup
     except ImportError:
         return False
-    return (hasattr(jarvis_dedup, "IDENTICAL")
-            and hasattr(jarvis_dedup, "SAME_CONTENT")
-            and hasattr(jarvis_dedup.Deduper, "add_text"))
+    return (hasattr(jarvis_dedup.Deduper, "add_text")
+            and hasattr(jarvis_dedup.Deduper, "check"))
 
 
 _needs_plaintext_api = pytest.mark.skipif(
@@ -70,9 +69,9 @@ def test_remember_stores_types_but_never_values(monkeypatch):
     stored = {}
 
     class _FakeDeduper:
-        def add_text(self, text, name=""):
+        def add_text(self, key, text, *, name=None, size=None):
             stored["indexed"] = True
-            return "file-id-1"
+            return key
 
     monkeypatch.setattr(dedup_cache, "_get_deduper", lambda: _FakeDeduper())
     findings = [{"type": "in_pan", "value": "ABCDE1234F"},
@@ -91,8 +90,8 @@ def test_remember_stores_types_but_never_values(monkeypatch):
 
 def test_the_document_text_is_not_stored_either(monkeypatch):
     class _FakeDeduper:
-        def add_text(self, text, name=""):
-            return "file-id-1"
+        def add_text(self, key, text, *, name=None, size=None):
+            return key
 
     monkeypatch.setattr(dedup_cache, "_get_deduper", lambda: _FakeDeduper())
     dedup_cache.remember(BIG, [{"type": "in_pan", "value": "ABCDE1234F"}])
@@ -112,7 +111,7 @@ def test_only_exact_tiers_answer_from_cache(monkeypatch):
             self.similarity = 0.96
 
     class _FakeDeduper:
-        def find_similar(self, text, limit=None):
+        def check(self, text, limit=None):
             return [_M("near-duplicate")]
 
     monkeypatch.setattr(dedup_cache, "_get_deduper", lambda: _FakeDeduper())
@@ -122,7 +121,7 @@ def test_only_exact_tiers_answer_from_cache(monkeypatch):
 def test_a_lookup_failure_falls_back_to_scanning(monkeypatch):
     """The cache is an optimisation. It must never be able to fail a scan."""
     class _Boom:
-        def find_similar(self, text, limit=None):
+        def check(self, text, limit=None):
             raise RuntimeError("store corrupt")
 
     monkeypatch.setattr(dedup_cache, "_get_deduper", lambda: _Boom())
@@ -131,7 +130,7 @@ def test_a_lookup_failure_falls_back_to_scanning(monkeypatch):
 
 def test_a_remember_failure_does_not_lose_the_scan(monkeypatch):
     class _Boom:
-        def add_text(self, text, name=""):
+        def add_text(self, key, text, *, name=None, size=None):
             raise RuntimeError("disk full")
 
     monkeypatch.setattr(dedup_cache, "_get_deduper", lambda: _Boom())
@@ -158,7 +157,7 @@ def test_a_document_is_recognised_on_its_second_submission():
 
     hit = dedup_cache.lookup(BIG)
     assert hit is not None, "the same document was not recognised"
-    from jarvis_dedup import IDENTICAL, SAME_CONTENT
+    from jarvis_dedup.api import IDENTICAL, SAME_CONTENT
     assert hit.tier in (IDENTICAL, SAME_CONTENT)
     assert sorted(hit.types) == ["email_address", "in_pan"]
     assert "2 finding(s)" in hit.message
@@ -173,8 +172,9 @@ def test_a_different_document_is_not_a_hit():
 
 @_needs_plaintext_api
 def test_indexing_writes_no_document_text_to_disk(tmp_path):
-    """add_text must not spool the document through a temp file. If the
-    library ever changed to do that, this catches it."""
+    """add_text must not spool the document through a temp file, and must
+    not persist the text itself. If the library ever changed, this catches
+    it -- the cache's privacy claim rests on it."""
     dedup_cache.remember(BIG, [{"type": "in_pan", "value": "ABCDE1234F"}])
     needle = b"Patient discharge summary"
     for p in tmp_path.rglob("*"):
