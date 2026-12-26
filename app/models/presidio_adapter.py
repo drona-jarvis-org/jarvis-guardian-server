@@ -50,6 +50,24 @@ from app.models.base import EntityHit
 from app.pipeline.entity_types import normalize_type
 from app.pipeline.regex_bank import REGEX_BANK, verhoeff_ok
 
+# The predicates live in app/pipeline/span_sanity.py: the NER layer has a
+# second source (the GLiNER ensemble) that never passes through here, and one
+# copy of the rules is the only way both stay guarded. Re-exported under the
+# old private names so the tests that pin their behaviour keep pointing at
+# the implementation rather than at a copy of it.
+from app.pipeline.span_sanity import (
+    PERSON_TYPES as _PERSON_TYPES,
+)
+from app.pipeline.span_sanity import (
+    PROSE_TYPES as _PROSE_TYPES,
+)
+from app.pipeline.span_sanity import (
+    looks_like_a_code_identifier as _looks_like_a_code_identifier,
+)
+from app.pipeline.span_sanity import (
+    looks_like_a_person as _looks_like_a_person,
+)
+
 _analyzer = None
 _loaded = False
 _ner_ready = False
@@ -358,68 +376,6 @@ _HOSTLIKE_TYPES = {"url", "domain_name"}
 
 # Types a statistical NER model assigns to spans of PROSE: a person, a place,
 # an organisation. A code identifier is none of those, however it is cased.
-_PROSE_TYPES = {"person_name", "name", "postal_address", "address",
-                "geo_subdivision", "organization", "location"}
-
-_SCREAMING_SNAKE = re.compile(r"\A[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\Z")
-
-
-_PERSON_TYPES = {"person_name", "name"}
-_DIGIT_RUN = re.compile(r"\d\d")
-
-
-def _looks_like_a_person(value: str) -> bool:
-    """False for a span a person's name cannot be.
-
-    On a CSV row the NER layer offered `ABCDE1234F,+91 98200` as a person
-    name -- a span starting inside a PAN, crossing a field boundary and
-    stopping halfway through a phone number. Anonymising that replaced all
-    of it with one invented name, and the row came back with four fields
-    instead of five: a file remediated into something that no longer parsed.
-
-    Two properties rule it out and neither rules out a real name. Names do
-    not carry runs of digits (a lone roman-numeral suffix has none), and a
-    name does not contain a newline. Commas are left alone deliberately --
-    "Nair, Arjun" is a name the way people write it in a list.
-
-    This is the same class of guard as _looks_like_a_code_identifier above,
-    and it runs in the same place: on NER output only, because the regex
-    layer's spans are bounded by their own patterns and do not need it.
-    """
-    if "\n" in value or "\r" in value:
-        return False
-    return not _DIGIT_RUN.search(value)
-
-
-def _looks_like_a_code_identifier(value: str) -> bool:
-    """True for a token that is an identifier, not a person or a place.
-
-    spaCy reads a deploy config and offers `AWS_SECRET_ACCESS_KEY` as a
-    location and `wJalrXUtnFEMI` as one too. In an IDE client that is a
-    costly false positive -- config and code are most of what is pasted --
-    and the finding is doubly misleading, because it reports a street
-    address nobody wrote.
-
-    Two shapes are rejected, both of which no name or place-name has:
-
-    - SCREAMING_SNAKE_CASE, which is an environment variable or a constant.
-    - A single unspaced word carrying capitals after the first letter, which
-      is camelCase or a slice of a base64 secret. A real multi-word name has
-      spaces; a single capitalised word ("Bengaluru", "Priya") has none of
-      its own capitals after the first and is kept.
-
-    Only applied to NER output. A pattern that matched is evidence of its own
-    and is never second-guessed here.
-    """
-    value = value.strip()
-    if not value:
-        return False
-    if _SCREAMING_SNAKE.match(value):
-        return True
-    if " " in value or "\t" in value:
-        return False
-    return sum(1 for c in value[1:] if c.isupper()) >= 2
-
 
 
 def consulted_entities() -> list[str]:

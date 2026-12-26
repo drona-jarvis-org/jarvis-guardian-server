@@ -166,3 +166,33 @@ def test_the_guard_catches_the_typo_it_exists_for():
     assert not _accidental_ranges(r"[A-Z0-9\-/]{6,}"), \
         "an escaped hyphen is a literal, not a range endpoint"
     assert not _accidental_ranges(r"[a-z0-9]+"), "a-z and 0-9 are intended"
+
+
+def test_the_span_guard_covers_the_ensemble_not_just_presidio():
+    """A GLiNER hit must be judged by the same rule as a spaCy hit.
+
+    The guard first lived inside presidio_adapter, which the ensemble never
+    passes through: the day the trained models were enabled, the straddling
+    span would have come straight back. It now sits in ner_layer.merge,
+    where both sources arrive. This drives merge() with an ensemble hit and
+    no Presidio hit at all, so a regression that re-narrows the guard to
+    Presidio fails here.
+    """
+    from app.models.base import EntityHit
+    from app.pipeline import ner_layer
+
+    good = EntityHit(value="Priya Sharma", type="person_name", score=0.9,
+                     model="gliner:pattern-ner", start=0, end=12)
+    bad = EntityHit(value="ABCDE1234F,+91 98200", type="person_name",
+                    score=0.9, model="gliner:pattern-ner", start=20, end=40)
+    out = ner_layer.merge([], [good, bad])
+    values = [c["value"] for c in out]
+    assert "Priya Sharma" in values
+    assert "ABCDE1234F,+91 98200" not in values
+
+
+def test_the_span_guard_leaves_unknown_types_alone():
+    """A guard that fires on types it does not understand deletes evidence."""
+    from app.pipeline import span_sanity
+    assert not span_sanity.is_implausible("some_new_entity", "AB12,+91 98200")
+    assert span_sanity.is_implausible("person_name", "AB12,+91 98200")
