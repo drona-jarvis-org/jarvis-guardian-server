@@ -128,7 +128,7 @@ Anonymise, mask and block apply to all three ways content reaches a model —
 |---|---|
 | **[In chat](docs/screenshots/18-chat-anonymise-deanonymise.png)** | anonymise and de-anonymise — typed, sent, answered, restored |
 | [In chat](docs/screenshots/19-chat-mask-and-block.png) | mask a secret, or block the prompt |
-| [A file the IDE reads](docs/screenshots/20-file-block-and-mask.png) | refused, or handed a masked copy |
+| [A file the IDE reads](docs/screenshots/20-file-block-and-mask.png) | judged on contents, not on its name — pseudonymised, masked, or refused |
 | [A tool or MCP result](docs/screenshots/21-tool-mcp.png) | anonymised, masked, or withheld on the way back |
 
 ---

@@ -59,6 +59,12 @@ MCP_RESULT = json.dumps({
              "AKIAIOSFODNN7EXAMPLE if you need to re-run the lookup."),
 }, indent=2)
 
+CSV_BODY = ("name,email,pan,phone,card\n"
+            "Priya Sharma,priya.sharma@example.com,ABCDE1234F,"
+            "+91 98200 12345,4111 1111 1111 1111\n"
+            "Arjun Nair,arjun.nair@example.com,FGHIJ5678K,"
+            "+91 99100 54321,5500 0000 0000 0004\n")
+
 FILE_BODY = ("# staging deploy -- do not commit\n"
              "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE\n"
              "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\n"
@@ -208,6 +214,25 @@ def cell_file(answer: str) -> dict:
             "emitted": e, "asked": res["asked"]}
 
 
+def cell_file_pii(answer: str) -> dict:
+    """A file whose NAME says nothing and whose CONTENTS say plenty."""
+    d = Path(tempfile.mkdtemp(prefix="jg-demo-"))
+    f = d / "customers.csv"
+    f.write_text(CSV_BODY)
+    res = run_hook("claude_hook", "PreToolUse",
+                   {"tool_name": "Read", "tool_input": {"file_path": str(f)}},
+                   answer)
+    e = res["emitted"]
+    handed = (e.get("toolInput") or {}).get("file_path", "")
+    content = Path(handed).read_text(errors="replace") if handed and Path(
+        handed).exists() else ""
+    cols_in = [len(r.split(",")) for r in CSV_BODY.strip().splitlines()]
+    cols_out = [len(r.split(",")) for r in content.strip().splitlines()]
+    return {"before": CSV_BODY, "path": str(f), "after": content,
+            "columns_in": cols_in, "columns_out": cols_out,
+            "emitted": e, "asked": res["asked"]}
+
+
 def cell_tool(answer: str) -> dict:
     res = run_hook("claude_hook", "PostToolUse",
                    {"tool_name": "mcp__helpdesk__get_ticket",
@@ -244,6 +269,9 @@ def main() -> int:
         ("chat / mask + anonymise", cell_chat, ("mask_and_anonymise", BOTH)),
         ("chat / block", cell_chat, ("stop", BOTH)),
         ("file / block", cell_file, ("stop",)),
+        ("file / anonymise (PII, ordinary name)", cell_file_pii,
+         ("anonymise",)),
+        ("file / withhold (PII, ordinary name)", cell_file_pii, ("stop",)),
         ("file / mask", cell_file, ("mask",)),
         ("tool / anonymise", cell_tool, ("anonymise",)),
         ("tool / mask", cell_tool, ("mask",)),

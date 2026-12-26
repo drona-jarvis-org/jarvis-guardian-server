@@ -352,14 +352,24 @@ the grid; these are the cells:
 |---|---|
 | **chat** | [anonymise, then de-anonymise](screenshots/18-chat-anonymise-deanonymise.png) -- typed, sent, answered, restored; the model never sees a real identifier and the developer never sees a fake one |
 | **chat** | [mask, and block](screenshots/19-chat-mask-and-block.png) -- a secret replaced, and the same prompt stopped outright |
-| **a file read** | [block, and mask-send](screenshots/20-file-block-and-mask.png) -- policy, not a dialog; the IDE is refused the file or handed a masked copy |
+| **a file read** | [anonymised, masked or refused](screenshots/20-file-block-and-mask.png) -- `customers.csv` pseudonymised and still a valid CSV; `.env.staging` blocked or masked by policy |
 | **a tool / MCP result** | [anonymise, mask, withhold](screenshots/21-tool-mcp.png) -- what an MCP server returns, on the way back |
 
-Two things those screens are careful about. A file is never pseudonymised:
-a pseudonymised credential unlocks nothing and a pseudonymised config is a
-lie the model would act on, so the only choices are block and mask.
-De-anonymisation needs the masking gateway -- without it the agent says so
-in the prompt rather than letting the developer assume a restore is coming.
+Two gates stand in front of a file, and they answer different questions. A
+**credential filename** is policy, matched before anything is read: block,
+mask-send or let-go, set on the server, no dialog. Those files are never
+pseudonymised, because a pseudonymised credential unlocks nothing and a
+pseudonymised config is a lie the model would act on. **Any other file** is
+judged on its contents through the same pipeline as a prompt, so a document
+of personal data -- from disk, from an MCP server, dropped in by anyone --
+is pseudonymised rather than ignored or bluntly refused. Bounded at 256
+KiB; past that a file carrying anything is refused rather than
+half-remediated, and says why.
+
+De-anonymisation needs the masking gateway. The agent offers to switch it
+on in the dialog already on screen rather than sending anyone to a
+terminal; the restart is the only part that cannot be done for you, because
+`ANTHROPIC_BASE_URL` is read once at process launch.
 
 Reproduce the whole grid:
 
