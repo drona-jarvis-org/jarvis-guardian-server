@@ -281,6 +281,20 @@ scored the mislabelled passport at 0.93 and a GitLab token as a card service
 code at 0.83, while correctly scoring name-as-employer at 0.0001. A scheme
 that let it veto a unanimous ensemble would be trusting the weaker signal.
 
+**Label routing.** Each slot is asked only in the names it was trained on:
+`pattern_1..3` get the 31 pattern labels, `contextual_*` the 58 contextual
+ones. That split is computed from the taxonomy's `layers` column and agrees
+exactly with the Pattern/Contextual grouping on the model cards; a test
+enforces the agreement.
+
+This was previously left at `labels: taxonomy`, giving every model all 89
+names. A model asked for a label it was never taught will still answer — it
+is how `pattern-ner-1`, trained on the shaped entities, returned
+`us_passport_number` at 0.999 on a PAN-shaped string. On the 133-entity
+taxonomy the same split is lopsided (117/16) and measured worse than not
+splitting, so `labels: taxonomy` remains correct there and a warning fires if
+one side falls under a tenth of the labels.
+
 **Scope.** Only findings whose sole evidence is the NER ensemble. A regex
 match with a checksum behind it is not a model's guess and no NER F1
 describes it, so those are never judged by these rules.

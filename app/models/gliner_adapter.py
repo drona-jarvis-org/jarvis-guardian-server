@@ -18,7 +18,7 @@ def _taxonomy_labels(kind: str) -> list[str]:
     problems, and the Seclore checkpoints are trained that way: the pattern
     models on the shaped entities, the contextual models on the rest.
 
-    MEASURED, AND NOT YET A GOOD DEFAULT. Splitting on "has a regex" gives
+    MEASURED. Splitting on "has a regex" gives
     117 pattern labels against 16 contextual ones, because this taxonomy
     attaches a pattern to nearly everything. On the gold tier that is worse
     than not splitting at all:
@@ -32,8 +32,10 @@ def _taxonomy_labels(kind: str) -> list[str]:
     name" -- and apply them to far more spans than before. False positives
     rose 75%.
 
-    So `taxonomy` remains the default for the 133-entity taxonomy, where the
-    split is structural and lopsided. On the 89-entity TRAINED taxonomy
+    So `taxonomy` is the right setting for the 133-entity taxonomy, where the
+    split is structural and lopsided, and a warning fires if one side ends up
+    under a tenth of the labels. On the 89-entity TRAINED taxonomy -- the
+    default, and what the shipped config now routes for
     (`config/entities_trained/`) the split is the one the checkpoints were
     actually trained on -- 31 pattern, 58 contextual, exactly as Seclore's
     entity sheet marks them -- and there `pattern`/`contextual` is the
@@ -63,7 +65,34 @@ def _taxonomy_labels(kind: str) -> list[str]:
                 continue
         seen.add(label)
         out.append(label)
+
+    if kind != "taxonomy":
+        # Routing is right for a taxonomy whose two sides are both
+        # substantial -- the trained 89 splits 31/58, which is what the
+        # checkpoints were taught. On the 133-entity taxonomy the same rule
+        # gives 117/16, and that was MEASURED WORSE than not splitting
+        # (F1 0.462 against 0.608, 75% more false positives): the contextual
+        # models are left holding a handful of very broad names and apply
+        # them everywhere. Nobody should discover that from a scan.
+        total = len(_all_taxonomy_labels())
+        if total and len(out) / total < 0.1:
+            pipeline_log.warning(
+                "label routing: labels=%s leaves only %d of %d taxonomy "
+                "labels on this side. A split that lopsided measured WORSE "
+                "than labels=taxonomy (F1 0.462 vs 0.608). Check that "
+                "JG_TAXONOMY_DIR is the taxonomy these checkpoints were "
+                "trained on.", kind, len(out), total)
     return out
+
+
+def _all_taxonomy_labels() -> list[str]:
+    from app.core.entity_taxonomy import TAXONOMY
+    seen: set[str] = set()
+    for entry in TAXONOMY:
+        label = (entry.name or "").strip().lower()
+        if label:
+            seen.add(label)
+    return sorted(seen)
 
 
 def resolve_labels(spec: str) -> list[str]:

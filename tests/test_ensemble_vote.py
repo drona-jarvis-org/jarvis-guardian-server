@@ -147,3 +147,34 @@ def test_no_trained_entity_falls_below_the_default_floor():
     table = json.loads((root / "config" / "ner_entity_f1.json").read_text())
     below = {k: v["f1"] for k, v in table["entities"].items() if v["f1"] <= 0.7}
     assert not below, f"below the 0.7 floor: {below}"
+
+
+def test_the_label_split_matches_the_published_grouping():
+    """A pattern model must only be asked for pattern labels.
+
+    The slot config routes pattern_* to `pattern` and contextual_* to
+    `contextual`, and the split is computed from the taxonomy's `layers`.
+    That computed split has to agree with the Pattern/Contextual grouping on
+    the model cards, or a model gets asked in names it was never trained on
+    -- which is how pattern-ner-1, trained on the 31 shaped entities,
+    returned `us_passport_number` (a contextual entity) at 0.999 on a
+    PAN-shaped string.
+    """
+    import csv
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    published = json.loads((root / "config" / "ner_entity_f1.json").read_text())["entities"]
+    with open(root / "config" / "entities_trained" / "trained89.csv") as fh:
+        rows = list(csv.DictReader(fh))
+
+    disagree = []
+    for r in rows:
+        layers = r.get("layers") or ""
+        computed = "pattern" if ("regex" in layers or "all" in layers) else "contextual"
+        card = published.get(r["slug"], {}).get("group")
+        if card and card != computed:
+            disagree.append((r["slug"], computed, card))
+
+    assert not disagree, f"routing disagrees with the model cards: {disagree}"
