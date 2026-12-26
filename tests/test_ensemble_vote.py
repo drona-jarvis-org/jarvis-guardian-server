@@ -111,3 +111,39 @@ def test_regex_findings_are_not_judged_by_these_rules():
     assert not ensemble_vote.applies_to({voting.REGEX})
     assert not ensemble_vote.applies_to({voting.REGEX, voting.NER})
     assert not ensemble_vote.applies_to({voting.NER, voting.LLM})
+
+
+def test_every_trained_entity_has_a_published_f1():
+    """The shipped table must cover the whole taxonomy.
+
+    With unmeasured_keeps=false an entity missing from the table is not
+    merely unscored -- it can never be reported. That must fail here rather
+    than in production as a silently absent entity type.
+    """
+    import csv
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    table = json.loads((root / "config" / "ner_entity_f1.json").read_text())
+    scored = set(table["entities"])
+    with open(root / "config" / "entities_trained" / "trained89.csv") as fh:
+        slugs = {r["slug"] for r in csv.DictReader(fh)}
+
+    assert not (slugs - scored), f"entities with no F1: {sorted(slugs - scored)}"
+
+
+def test_no_trained_entity_falls_below_the_default_floor():
+    """Every published score clears 0.7, so the floor drops nothing today.
+
+    If a retrain lands an entity below it, that entity stops being reported
+    through the NER path -- a decision worth making deliberately, not
+    discovering from a scan that came back short.
+    """
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    table = json.loads((root / "config" / "ner_entity_f1.json").read_text())
+    below = {k: v["f1"] for k, v in table["entities"].items() if v["f1"] <= 0.7}
+    assert not below, f"below the 0.7 floor: {below}"

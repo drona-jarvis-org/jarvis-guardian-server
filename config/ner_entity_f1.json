@@ -1,468 +1,452 @@
 {
-  "_comment": "Per-entity F1 for the NER ensemble, used by app/pipeline/ensemble_vote.py. Each value is the best F1 that entity scored in the training run of a checkpoint in service where that run scored it (exact=true), else in a sibling run of the same model (exact=false). Regenerate with scripts/gen_entity_f1.py. An entity absent from `entities` has never been measured -- see `unmeasured`.",
-  "_source": "studio/ner_runs/<run>/state.json :: stages.regress.result.members.<model>.reference_f1",
-  "_measured_without_voting": true,
+  "_comment": "Per-entity F1 published on the seclore-ai-labs model cards, consumed by app/pipeline/ensemble_vote.py. Regenerate with scripts/gen_entity_f1.py from config/ner_entity_f1_source.tsv.",
+  "_source": "seclore-ai-labs model cards (private repos; table checked in)",
   "entities": {
+    "advertising_id": {
+      "f1": 0.984,
+      "model": "pattern-ner-seclore-3",
+      "group": "pattern"
+    },
+    "age": {
+      "f1": 0.967,
+      "model": "contextual-ner-seclore-2",
+      "group": "contextual"
+    },
     "bank_account_number": {
-      "f1": 0.6207,
-      "model": "nuner_zero",
-      "run": "ner-20261223-055849-9e4c",
-      "exact": true
+      "f1": 0.958,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "biometric_identifier": {
-      "f1": 0.8,
-      "model": "nuner_zero",
-      "run": "ner-20261222-061732-4eff",
-      "exact": false
+      "f1": 0.971,
+      "model": "contextual-ner-seclore-2",
+      "group": "contextual"
     },
     "blood_group": {
-      "f1": 0.6301,
-      "model": "gliner_multi_v21",
-      "run": "ner-20261221-142237-b92d",
-      "exact": false
+      "f1": 0.992,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "card_expiration_date": {
-      "f1": 0.5641,
-      "model": "kn_gliner_pii_l",
-      "run": "ner-20261222-051121-97bc",
-      "exact": false
+      "f1": 0.95,
+      "model": "contextual-ner-seclore-3",
+      "group": "contextual"
     },
     "card_pin_block": {
-      "f1": 0.7386,
-      "model": "nuner_zero",
-      "run": "ner-20261221-222514-7247",
-      "exact": false
+      "f1": 0.935,
+      "model": "contextual-ner-seclore-2",
+      "group": "contextual"
     },
     "card_service_code": {
-      "f1": 0.7042,
-      "model": "kn_gliner_pii_l",
-      "run": "ner-20261222-095925-3f74",
-      "exact": false
+      "f1": 0.965,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
+    },
+    "card_track_data": {
+      "f1": 0.99,
+      "model": "pattern-ner-seclore-3",
+      "group": "pattern"
     },
     "card_verification_code": {
-      "f1": 0.766,
-      "model": "gliner_multi_v21",
-      "run": "ner-20261222-062532-5b27",
-      "exact": false
+      "f1": 0.984,
+      "model": "contextual-ner-seclore-2",
+      "group": "contextual"
     },
     "cardholder_name": {
-      "f1": 0.4783,
-      "model": "kn_gliner_pii_l",
-      "run": "ner-20261223-004552-8bba",
-      "exact": true
+      "f1": 0.912,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "credit_score": {
-      "f1": 0.8031,
-      "model": "kn_gliner_pii_l",
-      "run": "ner-20261222-051121-97bc",
-      "exact": false
+      "f1": 0.973,
+      "model": "contextual-ner-seclore-2",
+      "group": "contextual"
     },
     "customer_id": {
-      "f1": 0.7865,
-      "model": "kn_gliner_pii_l",
-      "run": "ner-20261223-004552-8bba",
-      "exact": true
+      "f1": 0.887,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "date_of_birth": {
-      "f1": 0.6731,
-      "model": "nuner_zero",
-      "run": "ner-20261222-030555-ecfd",
-      "exact": false
+      "f1": 0.975,
+      "model": "contextual-ner-seclore-3",
+      "group": "contextual"
+    },
+    "device_serial_number": {
+      "f1": 1.0,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "disability_status": {
-      "f1": 0.6566,
-      "model": "nuner_zero",
-      "run": "ner-20261221-163448-9af9",
-      "exact": false
+      "f1": 0.975,
+      "model": "contextual-ner-seclore-2",
+      "group": "contextual"
     },
     "education_details": {
-      "f1": 0.6379,
-      "model": "gliner_multi_v21",
-      "run": "ner-20261223-102537-7232",
-      "exact": true
+      "f1": 0.923,
+      "model": "contextual-ner-seclore-2",
+      "group": "contextual"
     },
     "email_address": {
-      "f1": 0.9801,
-      "model": "kn_gliner_pii_l",
-      "run": "ner-20261223-004552-8bba",
-      "exact": true
+      "f1": 0.992,
+      "model": "pattern-ner-seclore-2",
+      "group": "pattern"
     },
     "employee_id": {
-      "f1": 0.8571,
-      "model": "nuner_zero",
-      "run": "ner-20261223-055849-9e4c",
-      "exact": true
+      "f1": 0.943,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "employer_name": {
-      "f1": 0.5213,
-      "model": "nuner_zero",
-      "run": "ner-20261221-142237-af62",
-      "exact": false
+      "f1": 0.968,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "fax_number": {
-      "f1": 0.8088,
-      "model": "nuner_zero",
-      "run": "ner-20261221-142237-af62",
-      "exact": false
+      "f1": 0.966,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "full_face_photograph": {
-      "f1": 0.7954,
-      "model": "nuner_zero",
-      "run": "ner-20261221-142237-af62",
-      "exact": false
+      "f1": 0.962,
+      "model": "contextual-ner-seclore-2",
+      "group": "contextual"
     },
     "gender": {
-      "f1": 0.741,
-      "model": "gliner_multi_v21",
-      "run": "ner-20261223-102537-7232",
-      "exact": true
+      "f1": 0.975,
+      "model": "contextual-ner-seclore-2",
+      "group": "contextual"
     },
     "genetic_information": {
-      "f1": 0.7619,
-      "model": "gliner_multi_v21",
-      "run": "ner-20261222-130754-9030",
-      "exact": false
+      "f1": 1.0,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "geo_subdivision": {
-      "f1": 0.3695,
-      "model": "gliner_multi_v21",
-      "run": "ner-20261223-102537-7232",
-      "exact": true
+      "f1": 0.921,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
+    },
+    "geolocation": {
+      "f1": 1.0,
+      "model": "pattern-ner-seclore-3",
+      "group": "pattern"
     },
     "health_plan_member_id": {
-      "f1": 0.3943,
-      "model": "nuner_zero",
-      "run": "ner-20261222-085325-6b67",
-      "exact": false
+      "f1": 0.93,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "health_service_date": {
-      "f1": 0.6794,
-      "model": "nuner_zero",
-      "run": "ner-20261221-142237-af62",
-      "exact": false
+      "f1": 1.0,
+      "model": "contextual-ner-seclore-3",
+      "group": "contextual"
     },
     "icd_code": {
-      "f1": 0.7883,
-      "model": "kn_gliner_pii_l",
-      "run": "ner-20261221-044329-f870",
-      "exact": true
+      "f1": 0.975,
+      "model": "pattern-ner-seclore-1",
+      "group": "pattern"
     },
     "imei_number": {
-      "f1": 0.616,
-      "model": "nuner_zero",
-      "run": "ner-20261221-032104-285f",
-      "exact": true
+      "f1": 0.853,
+      "model": "pattern-ner-seclore-3",
+      "group": "pattern"
     },
     "immunization_record": {
-      "f1": 0.7808,
-      "model": "nuner_zero",
-      "run": "ner-20261221-142237-af62",
-      "exact": false
+      "f1": 0.989,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "in_aadhaar": {
-      "f1": 0.563,
-      "model": "nuner_zero",
-      "run": "ner-20261220-080733-f122",
-      "exact": true
+      "f1": 0.957,
+      "model": "pattern-ner-seclore-1",
+      "group": "pattern"
     },
     "in_aadhaar_vid": {
-      "f1": 0.8159,
-      "model": "nuner_zero",
-      "run": "ner-20261221-032104-285f",
-      "exact": true
+      "f1": 1.0,
+      "model": "pattern-ner-seclore-1",
+      "group": "pattern"
     },
     "in_abha_address": {
-      "f1": 0.7037,
-      "model": "nuner_zero",
-      "run": "ner-20261220-080733-f122",
-      "exact": true
+      "f1": 1.0,
+      "model": "pattern-ner-seclore-2",
+      "group": "pattern"
     },
     "in_abha_number": {
-      "f1": 0.4384,
-      "model": "nuner_zero",
-      "run": "ner-20261220-080733-f122",
-      "exact": true
+      "f1": 0.984,
+      "model": "pattern-ner-seclore-1",
+      "group": "pattern"
+    },
+    "in_caste_category": {
+      "f1": 0.983,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "in_ckyc_number": {
-      "f1": 0.8299,
-      "model": "kn_gliner_pii_l",
-      "run": "ner-20261223-004552-8bba",
-      "exact": true
+      "f1": 0.892,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
+    },
+    "in_driving_licence": {
+      "f1": 0.951,
+      "model": "pattern-ner-seclore-3",
+      "group": "pattern"
     },
     "in_gstin": {
-      "f1": 0.4381,
-      "model": "nuner_zero",
-      "run": "ner-20261220-080733-f122",
-      "exact": true
+      "f1": 0.983,
+      "model": "pattern-ner-seclore-1",
+      "group": "pattern"
     },
     "in_medical_registration": {
-      "f1": 0.8125,
-      "model": "nuner_zero",
-      "run": "ner-20261223-055849-9e4c",
-      "exact": true
+      "f1": 0.923,
+      "model": "contextual-ner-seclore-3",
+      "group": "contextual"
+    },
+    "in_pan": {
+      "f1": 0.975,
+      "model": "pattern-ner-seclore-2",
+      "group": "pattern"
     },
     "in_passport_number": {
-      "f1": 0.7421,
-      "model": "gliner_pii",
-      "run": "ner-20261221-060712-a32c",
-      "exact": true
+      "f1": 0.941,
+      "model": "pattern-ner-seclore-3",
+      "group": "pattern"
     },
     "in_pin_code": {
-      "f1": 0.3776,
-      "model": "nuner_zero",
-      "run": "ner-20261221-142237-af62",
-      "exact": false
+      "f1": 0.977,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "in_ration_card": {
-      "f1": 0.6541,
-      "model": "kn_gliner_pii_l",
-      "run": "ner-20261223-004552-8bba",
-      "exact": true
+      "f1": 0.921,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "in_uan": {
-      "f1": 0.8699,
-      "model": "gliner_multi_v21",
-      "run": "ner-20261221-192630-87bb",
-      "exact": false
+      "f1": 0.95,
+      "model": "contextual-ner-seclore-2",
+      "group": "contextual"
     },
     "in_upi_id": {
-      "f1": 0.5029,
-      "model": "nuner_zero",
-      "run": "ner-20261220-080733-f122",
-      "exact": true
+      "f1": 1.0,
+      "model": "pattern-ner-seclore-2",
+      "group": "pattern"
     },
     "in_vehicle_registration": {
-      "f1": 0.3704,
-      "model": "nuner_zero",
-      "run": "ner-20261220-080733-f122",
-      "exact": true
+      "f1": 0.957,
+      "model": "pattern-ner-seclore-1",
+      "group": "pattern"
     },
     "in_voter_id": {
-      "f1": 0.5705,
-      "model": "kn_gliner_pii_l",
-      "run": "ner-20261221-044329-f870",
-      "exact": true
+      "f1": 0.968,
+      "model": "pattern-ner-seclore-2",
+      "group": "pattern"
     },
     "ip_address": {
-      "f1": 0.5446,
-      "model": "kn_gliner_pii_l",
-      "run": "ner-20261221-044329-f870",
-      "exact": true
+      "f1": 0.957,
+      "model": "pattern-ner-seclore-1",
+      "group": "pattern"
     },
     "job_title": {
-      "f1": 0.6787,
-      "model": "kn_gliner_pii_l",
-      "run": "ner-20261223-004552-8bba",
-      "exact": true
+      "f1": 0.96,
+      "model": "contextual-ner-seclore-3",
+      "group": "contextual"
     },
     "lab_test_result": {
-      "f1": 0.7329,
-      "model": "nuner_zero",
-      "run": "ner-20261221-142237-af62",
-      "exact": false
+      "f1": 0.989,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "mac_address": {
-      "f1": 0.5801,
-      "model": "kn_gliner_pii_l",
-      "run": "ner-20261221-044329-f870",
-      "exact": true
+      "f1": 1.0,
+      "model": "pattern-ner-seclore-1",
+      "group": "pattern"
     },
     "marital_status": {
-      "f1": 0.7882,
-      "model": "kn_gliner_pii_l",
-      "run": "ner-20261223-004552-8bba",
-      "exact": true
+      "f1": 0.922,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "medical_condition": {
-      "f1": 0.6959,
-      "model": "nuner_zero",
-      "run": "ner-20261221-222514-7247",
-      "exact": false
+      "f1": 0.95,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "medical_procedure": {
-      "f1": 0.7148,
-      "model": "kn_gliner_pii_l",
-      "run": "ner-20261223-004552-8bba",
-      "exact": true
+      "f1": 0.921,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "medical_record_number": {
-      "f1": 0.7368,
-      "model": "kn_gliner_pii_l",
-      "run": "ner-20261223-004552-8bba",
-      "exact": true
+      "f1": 0.918,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "medication_prescription": {
-      "f1": 0.7111,
-      "model": "gliner_multi_v21",
-      "run": "ner-20261223-102537-7232",
-      "exact": true
+      "f1": 0.957,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "mental_health_info": {
-      "f1": 0.7735,
-      "model": "nuner_zero",
-      "run": "ner-20261221-222514-7247",
-      "exact": false
+      "f1": 0.949,
+      "model": "contextual-ner-seclore-3",
+      "group": "contextual"
     },
     "nationality": {
-      "f1": 0.5915,
-      "model": "gliner_multi_v21",
-      "run": "ner-20261223-102537-7232",
-      "exact": true
+      "f1": 0.97,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "payment_card_number": {
-      "f1": 0.7273,
-      "model": "nuner_zero",
-      "run": "ner-20261220-080733-f122",
-      "exact": true
+      "f1": 0.931,
+      "model": "pattern-ner-seclore-3",
+      "group": "pattern"
     },
     "person_name": {
-      "f1": 0.0313,
-      "model": "gliner_multi_v21",
-      "run": "ner-20261221-142237-b92d",
-      "exact": false
+      "f1": 0.978,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
+    },
+    "phone_number": {
+      "f1": 0.984,
+      "model": "pattern-ner-seclore-1",
+      "group": "pattern"
     },
     "place_of_birth": {
-      "f1": 0.7372,
-      "model": "kn_gliner_pii_l",
-      "run": "ner-20261223-004552-8bba",
-      "exact": true
+      "f1": 0.919,
+      "model": "contextual-ner-seclore-3",
+      "group": "contextual"
     },
     "political_affiliation": {
-      "f1": 0.8496,
-      "model": "nuner_zero",
-      "run": "ner-20261221-192642-e532",
-      "exact": false
+      "f1": 0.961,
+      "model": "contextual-ner-seclore-3",
+      "group": "contextual"
     },
     "postal_address": {
-      "f1": 0.4639,
-      "model": "gliner_multi_v21",
-      "run": "ner-20261223-102537-7232",
-      "exact": true
+      "f1": 0.952,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "procedure_code": {
-      "f1": 0.6267,
-      "model": "gliner_multi_v21",
-      "run": "ner-20261223-102537-7232",
-      "exact": true
+      "f1": 0.938,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "professional_license_number": {
-      "f1": 0.6623,
-      "model": "kn_gliner_pii_l",
-      "run": "ner-20261222-135754-5e92",
-      "exact": false
+      "f1": 0.967,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "race_ethnicity": {
-      "f1": 0.7652,
-      "model": "nuner_zero",
-      "run": "ner-20261221-222514-7247",
-      "exact": false
+      "f1": 0.959,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "religion": {
-      "f1": 0.7362,
-      "model": "gliner_multi_v21",
-      "run": "ner-20261223-102537-7232",
-      "exact": true
+      "f1": 0.954,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "salary_income": {
-      "f1": 0.6861,
-      "model": "nuner_zero",
-      "run": "ner-20261222-085325-6b67",
-      "exact": false
+      "f1": 0.968,
+      "model": "contextual-ner-seclore-2",
+      "group": "contextual"
+    },
+    "sexual_orientation": {
+      "f1": 1.0,
+      "model": "contextual-ner-seclore-3",
+      "group": "contextual"
+    },
+    "signature": {
+      "f1": 0.951,
+      "model": "contextual-ner-seclore-2",
+      "group": "contextual"
     },
     "social_media_handle": {
-      "f1": 0.786,
-      "model": "kn_gliner_pii_l",
-      "run": "ner-20261222-095925-3f74",
-      "exact": false
+      "f1": 1.0,
+      "model": "contextual-ner-seclore-2",
+      "group": "contextual"
+    },
+    "url_personal": {
+      "f1": 0.987,
+      "model": "pattern-ner-seclore-2",
+      "group": "pattern"
     },
     "us_alien_registration_number": {
-      "f1": 0.8115,
-      "model": "kn_gliner_pii_l",
-      "run": "ner-20261221-044329-f870",
-      "exact": true
+      "f1": 0.955,
+      "model": "pattern-ner-seclore-1",
+      "group": "pattern"
     },
     "us_dea_number": {
-      "f1": 0.5794,
-      "model": "nuner_zero",
-      "run": "ner-20261220-080733-f122",
-      "exact": true
+      "f1": 0.985,
+      "model": "pattern-ner-seclore-1",
+      "group": "pattern"
     },
     "us_drivers_license": {
-      "f1": 0.4598,
-      "model": "gliner_multi_v21",
-      "run": "ner-20261223-102537-7232",
-      "exact": true
+      "f1": 0.966,
+      "model": "contextual-ner-seclore-2",
+      "group": "contextual"
+    },
+    "us_ein": {
+      "f1": 0.984,
+      "model": "pattern-ner-seclore-2",
+      "group": "pattern"
     },
     "us_itin": {
-      "f1": 0.7721,
-      "model": "nuner_zero",
-      "run": "ner-20261221-065510-5545",
-      "exact": false
+      "f1": 0.984,
+      "model": "pattern-ner-seclore-2",
+      "group": "pattern"
     },
     "us_license_plate": {
-      "f1": 0.7847,
-      "model": "nuner_zero",
-      "run": "ner-20261223-055849-9e4c",
-      "exact": true
+      "f1": 0.914,
+      "model": "contextual-ner-seclore-2",
+      "group": "contextual"
     },
     "us_medicaid_id": {
-      "f1": 0.5143,
-      "model": "kn_gliner_pii_l",
-      "run": "ner-20261223-004552-8bba",
-      "exact": true
+      "f1": 0.939,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "us_medicare_mbi": {
-      "f1": 0.7737,
-      "model": "gliner_pii",
-      "run": "ner-20261221-060712-a32c",
-      "exact": true
+      "f1": 0.967,
+      "model": "pattern-ner-seclore-2",
+      "group": "pattern"
     },
     "us_ndc": {
-      "f1": 0.5385,
-      "model": "nuner_zero",
-      "run": "ner-20261220-080733-f122",
-      "exact": true
+      "f1": 0.984,
+      "model": "pattern-ner-seclore-1",
+      "group": "pattern"
     },
     "us_npi": {
-      "f1": 0.6352,
-      "model": "nuner_zero",
-      "run": "ner-20261221-032104-285f",
-      "exact": true
+      "f1": 0.984,
+      "model": "pattern-ner-seclore-1",
+      "group": "pattern"
+    },
+    "us_passport_number": {
+      "f1": 0.952,
+      "model": "contextual-ner-seclore-1",
+      "group": "contextual"
     },
     "us_ssn": {
-      "f1": 0.4819,
-      "model": "kn_gliner_pii_l",
-      "run": "ner-20261221-044329-f870",
-      "exact": true
+      "f1": 0.992,
+      "model": "pattern-ner-seclore-1",
+      "group": "pattern"
+    },
+    "us_zip_code": {
+      "f1": 0.942,
+      "model": "contextual-ner-seclore-2",
+      "group": "contextual"
     },
     "username": {
-      "f1": 0.7113,
-      "model": "nuner_zero",
-      "run": "ner-20261222-085325-6b67",
-      "exact": false
+      "f1": 0.926,
+      "model": "contextual-ner-seclore-2",
+      "group": "contextual"
     },
     "vehicle_identification_number": {
-      "f1": 0.4206,
-      "model": "nuner_zero",
-      "run": "ner-20261220-080733-f122",
-      "exact": true
+      "f1": 0.955,
+      "model": "pattern-ner-seclore-2",
+      "group": "pattern"
     }
   },
-  "unmeasured": [
-    "advertising_id",
-    "age",
-    "card_track_data",
-    "device_serial_number",
-    "geolocation",
-    "in_caste_category",
-    "in_driving_licence",
-    "in_pan",
-    "phone_number",
-    "sexual_orientation",
-    "signature",
-    "url_personal",
-    "us_ein",
-    "us_passport_number",
-    "us_zip_code"
-  ]
+  "unmeasured": []
 }

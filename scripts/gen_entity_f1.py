@@ -1,30 +1,24 @@
 #!/usr/bin/env python3
-"""Regenerate config/ner_entity_f1.json from the NER training runs.
+"""Regenerate config/ner_entity_f1.json from the published model-card scores.
 
-The per-entity F1 that app/pipeline/ensemble_vote.py gates on is measured at
-training time and recorded in each run's state.json, under
+    python scripts/gen_entity_f1.py
 
-    stages.regress.result.members.<model>.reference_f1
+SOURCE. config/ner_entity_f1_source.tsv is the per-entity F1 published on the
+seclore-ai-labs model cards, one row per entity: name, group, best F1, and
+the repo that scored it. Those repos are private, so the table is checked in
+rather than fetched -- update it from the cards when the models are retrained.
 
-Run this where those runs live (the training host), pointing at the runs
-directory:
+These supersede an earlier table built from the training runs on the training
+host. Those were partial (74 of 89) and measured mid-training, which put
+person_name at 0.031 and would have made it undetectable under any sane
+floor; the published figure is 0.978.
 
-    python scripts/gen_entity_f1.py /path/to/studio/ner_runs
-
-WHICH NUMBER WINS. A model family appears in many runs, but only some of
-those runs produced a checkpoint that is actually in service. The deployed
-checkpoint's directory name carries its run hash -- `gliner_multi_v21-g-7232-c-avg`
-came from run `ner-20261223-102537-7232` -- so DEPLOYED below maps each
-family to the hashes in service. A number measured on the deployed
-checkpoint always wins ("exact": true); a sibling run of the same family is
-used only where the deployed run never scored that entity, and is marked
-"exact": false so the weaker provenance stays visible.
-
-CAVEAT worth repeating wherever these numbers are used: they were measured
-WITHOUT the ensemble vote. An entity scores badly largely because its models
-over-fire on it, which is precisely what voting corrects -- so gating on the
-pre-voting number is strict in a way that excludes entities voting would
-have rescued.
+MAPPING. The cards name entities as humans do ("Full Name", "CVV / CVC") and
+the taxonomy uses slugs (person_name, card_verification_code). Most rows match
+once punctuation and case are ignored; the rest are spelled out in ALIASES.
+A row that matches nothing, or a taxonomy entity no row covers, is a hard
+error -- an unmapped entity would silently lose its score and, with
+unmeasured_keeps=false, stop being reported at all. That failure must be loud.
 """
 import csv
 import json
@@ -33,76 +27,111 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "config" / "ner_entity_f1_source.tsv"
+TAXONOMY = ROOT / "config" / "entities_trained" / "trained89.csv"
+DEST = ROOT / "config" / "ner_entity_f1.json"
 
-# model family -> run-hash fragments of the checkpoints in service
-DEPLOYED = {
-    "gliner_pii":       ["a32c"],
-    "kn_gliner_pii_l":  ["f870", "8bba"],
-    "nuner_zero":       ["f122", "285f", "9e4c"],
-    "gliner_multi_v21": ["7232"],
+# model-card name -> taxonomy slug, for the rows that do not match by name
+ALIASES = {
+    "Precise Geolocation": "geolocation",
+    "Magnetic Stripe Track Data": "card_track_data",
+    "ITIN (Individual Taxpayer Identification Number)": "us_itin",
+    "Cookie / Advertising ID": "advertising_id",
+    "EIN / FEIN (Employer Identification Number)": "us_ein",
+    "PAN (Permanent Account Number)": "in_pan",
+    "Vehicle Identification Number (VIN)": "vehicle_identification_number",
+    "Driving Licence Number": "in_driving_licence",
+    "Credit / Debit Card Number": "payment_card_number",
+    "Device ID / IMEI": "imei_number",
+    "Device ID": "device_serial_number",
+    "Genetic Test Result / Genomic Data": "genetic_information",
+    "Immunization / Vaccination": "immunization_record",
+    "Lab / Pathology Test Result": "lab_test_result",
+    "CVV / CVC": "card_verification_code",
+    "Caste / Category": "in_caste_category",
+    "Full Name": "person_name",
+    "Postal PIN Code (India)": "in_pin_code",
+    "Disability / Functional Status": "disability_status",
+    "Gender": "gender",
+    "CIBIL / Credit Score": "credit_score",
+    "Biometric Data": "biometric_identifier",
+    "Salary / Compensation Details": "salary_income",
+    "Professional / Trade Licence Number": "professional_license_number",
+    "State Driver's License / ID Card Number": "us_drivers_license",
+    "Medication": "medication_prescription",
+    "Religious / Philosophical Beliefs": "religion",
+    "Postal / Residential Address": "postal_address",
+    "UAN (Universal Account Number)": "in_uan",
+    "Card Expiry Date": "card_expiration_date",
+    "Diagnosis / Medical Condition": "medical_condition",
+    "Mental / Behavioural Health": "mental_health_info",
+    "CPT / HCPCS / CDT Procedure Code": "procedure_code",
+    "Card PIN / PIN Block": "card_pin_block",
+    "TPA Health Card / Member ID": "health_plan_member_id",
+    "Educational Qualification Details": "education_details",
+    "Medical Practitioner Registration Number (NMC / State Council)":
+        "in_medical_registration",
+    "Medical Procedure": "medical_procedure",
+    "Vehicle License Plate Number": "us_license_plate",
+    "CKYC Number (KIN)": "in_ckyc_number",
+    "Customer Account Number / Customer ID": "customer_id",
 }
 
-norm = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())  # noqa: E731
+
+def norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", s.lower())
 
 
-def main(runs_dir: str, taxonomy: str) -> int:
-    with open(taxonomy) as fh:
-        rows = list(csv.DictReader(fh))
-    by_name = {norm(r["entity_name"]): r["slug"] for r in rows}
+def main() -> int:
+    with open(TAXONOMY) as fh:
+        taxonomy = list(csv.DictReader(fh))
+    slugs = {r["slug"] for r in taxonomy}
+    by_name = {norm(r["entity_name"]): r["slug"] for r in taxonomy}
 
-    best: dict[str, dict] = {}
-    for state in sorted(Path(runs_dir).glob("*/state.json")):
-        run = state.parent.name
-        try:
-            members = (json.loads(state.read_text()).get("stages", {})
-                       .get("regress", {}).get("result", {}).get("members", {}))
-        except (ValueError, OSError):
-            continue
-        for model, m in members.items():
-            frags = DEPLOYED.get(model)
-            if not frags:
-                continue                      # not a model we ship
-            exact = any(f in run for f in frags)
-            for name, f1 in (m.get("reference_f1") or {}).items():
-                slug = by_name.get(norm(name))
-                if not slug or not isinstance(f1, (int, float)):
-                    continue
-                cur = best.get(slug)
-                if (cur is None
-                        or (exact and not cur["exact"])
-                        or (exact == cur["exact"] and f1 > cur["f1"])):
-                    best[slug] = {"f1": round(float(f1), 4), "model": model,
-                                  "run": run, "exact": exact}
+    entities: dict[str, dict] = {}
+    unmapped: list[str] = []
+    with open(SOURCE) as fh:
+        for row in csv.DictReader(fh, delimiter="\t"):
+            name = row["entity"].strip()
+            slug = (ALIASES.get(name)
+                    or by_name.get(norm(name))
+                    or (name if name in slugs else None))
+            if slug is None:
+                unmapped.append(name)
+                continue
+            entities[slug] = {"f1": round(float(row["f1"]), 4),
+                              "model": row["model"].strip(),
+                              "group": row["group"].strip().lower()}
 
-    missing = sorted(r["slug"] for r in rows if r["slug"] not in best)
+    uncovered = sorted(slugs - set(entities))
+    if unmapped or uncovered:
+        for n in unmapped:
+            print(f"  ERROR: source row matches no taxonomy entity: {n}",
+                  file=sys.stderr)
+        for s in uncovered:
+            print(f"  ERROR: taxonomy entity has no score: {s}", file=sys.stderr)
+        print("\nRefusing to write a partial table: an entity with no score is "
+              "dropped entirely when unmeasured_keeps=false.", file=sys.stderr)
+        return 1
+
     out = {
         "_comment": (
-            "Per-entity F1 for the NER ensemble, consumed by "
-            "app/pipeline/ensemble_vote.py. exact=true means the number was "
-            "measured on the checkpoint in service; exact=false means a "
-            "sibling run of the same model, used only where the deployed run "
-            "never scored that entity. Regenerate with scripts/gen_entity_f1.py."
+            "Per-entity F1 published on the seclore-ai-labs model cards, "
+            "consumed by app/pipeline/ensemble_vote.py. Regenerate with "
+            "scripts/gen_entity_f1.py from config/ner_entity_f1_source.tsv."
         ),
-        "_source": ("studio/ner_runs/<run>/state.json :: "
-                    "stages.regress.result.members.<model>.reference_f1"),
-        "_measured_without_voting": True,
-        "entities": {k: best[k] for k in sorted(best)},
-        "unmeasured": missing,
+        "_source": "seclore-ai-labs model cards (private repos; table checked in)",
+        "entities": {k: entities[k] for k in sorted(entities)},
+        "unmeasured": [],
     }
-    dest = ROOT / "config" / "ner_entity_f1.json"
-    with open(dest, "w") as fh:
+    with open(DEST, "w") as fh:
         json.dump(out, fh, indent=2)
         fh.write("\n")
 
-    above = sum(1 for v in best.values() if v["f1"] > 0.7)
-    print(f"{dest}: {len(best)} measured ({above} above 0.7), "
-          f"{len(missing)} unmeasured")
+    lo = min(v["f1"] for v in entities.values())
+    print(f"{DEST}: {len(entities)} entities, lowest F1 {lo:.3f}")
     return 0
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        sys.exit(__doc__)
-    sys.exit(main(sys.argv[1],
-                  sys.argv[2] if len(sys.argv) > 2
-                  else str(ROOT / "config/entities_trained/trained89.csv")))
+    sys.exit(main())

@@ -1,0 +1,90 @@
+entity	group	f1	model
+Aadhaar Virtual ID (VID)	Pattern	1.000	pattern-ner-seclore-1
+UPI ID (VPA)	Pattern	1.000	pattern-ner-seclore-2
+Precise Geolocation	Pattern	1.000	pattern-ner-seclore-3
+MAC Address	Pattern	1.000	pattern-ner-seclore-1
+ABHA Address	Pattern	1.000	pattern-ner-seclore-2
+Email Address	Pattern	0.992	pattern-ner-seclore-2
+Social Security Number (SSN)	Pattern	0.992	pattern-ner-seclore-1
+Magnetic Stripe Track Data	Pattern	0.990	pattern-ner-seclore-3
+url_personal	Pattern	0.987	pattern-ner-seclore-2
+DEA Registration Number	Pattern	0.985	pattern-ner-seclore-1
+ITIN (Individual Taxpayer Identification Number)	Pattern	0.984	pattern-ner-seclore-2
+Phone Number	Pattern	0.984	pattern-ner-seclore-1
+Cookie / Advertising ID	Pattern	0.984	pattern-ner-seclore-3
+EIN / FEIN (Employer Identification Number)	Pattern	0.984	pattern-ner-seclore-2
+ABHA Number	Pattern	0.984	pattern-ner-seclore-1
+National Provider Identifier (NPI)	Pattern	0.984	pattern-ner-seclore-1
+National Drug Code (NDC)	Pattern	0.984	pattern-ner-seclore-1
+GSTIN	Pattern	0.983	pattern-ner-seclore-1
+PAN (Permanent Account Number)	Pattern	0.975	pattern-ner-seclore-2
+ICD-10 Diagnosis Code	Pattern	0.975	pattern-ner-seclore-1
+Voter ID (EPIC Number)	Pattern	0.968	pattern-ner-seclore-2
+Medicare Beneficiary Identifier (MBI)	Pattern	0.967	pattern-ner-seclore-2
+Aadhaar Number	Pattern	0.957	pattern-ner-seclore-1
+IP Address	Pattern	0.957	pattern-ner-seclore-1
+Vehicle Registration Number	Pattern	0.957	pattern-ner-seclore-1
+Alien Registration Number (A-Number)	Pattern	0.955	pattern-ner-seclore-1
+Vehicle Identification Number (VIN)	Pattern	0.955	pattern-ner-seclore-2
+Driving Licence Number	Pattern	0.951	pattern-ner-seclore-3
+Indian Passport Number	Pattern	0.941	pattern-ner-seclore-3
+Credit / Debit Card Number	Pattern	0.931	pattern-ner-seclore-3
+Device ID / IMEI	Pattern	0.853	pattern-ner-seclore-3
+Sexual Orientation	Contextual	1.000	contextual-ner-seclore-3
+Device ID	Contextual	1.000	contextual-ner-seclore-1
+Social Media Handle	Contextual	1.000	contextual-ner-seclore-2
+Genetic Test Result / Genomic Data	Contextual	1.000	contextual-ner-seclore-1
+health_service_date	Contextual	1.000	contextual-ner-seclore-3
+blood_group	Contextual	0.992	contextual-ner-seclore-1
+Immunization / Vaccination	Contextual	0.989	contextual-ner-seclore-1
+Lab / Pathology Test Result	Contextual	0.989	contextual-ner-seclore-1
+CVV / CVC	Contextual	0.984	contextual-ner-seclore-2
+Caste / Category	Contextual	0.983	contextual-ner-seclore-1
+Full Name	Contextual	0.978	contextual-ner-seclore-1
+Postal PIN Code (India)	Contextual	0.977	contextual-ner-seclore-1
+Disability / Functional Status	Contextual	0.975	contextual-ner-seclore-2
+Date of Birth	Contextual	0.975	contextual-ner-seclore-3
+Gender	Contextual	0.975	contextual-ner-seclore-2
+CIBIL / Credit Score	Contextual	0.973	contextual-ner-seclore-2
+Biometric Data	Contextual	0.971	contextual-ner-seclore-2
+Nationality / Citizenship	Contextual	0.970	contextual-ner-seclore-1
+employer_name	Contextual	0.968	contextual-ner-seclore-1
+Salary / Compensation Details	Contextual	0.968	contextual-ner-seclore-2
+Age	Contextual	0.967	contextual-ner-seclore-2
+Professional / Trade Licence Number	Contextual	0.967	contextual-ner-seclore-1
+fax_number	Contextual	0.966	contextual-ner-seclore-1
+State Driver's License / ID Card Number	Contextual	0.966	contextual-ner-seclore-2
+card_service_code	Contextual	0.965	contextual-ner-seclore-1
+full_face_photograph	Contextual	0.962	contextual-ner-seclore-2
+political_affiliation	Contextual	0.961	contextual-ner-seclore-3
+Job Title / Designation	Contextual	0.960	contextual-ner-seclore-3
+Race / Ethnicity	Contextual	0.959	contextual-ner-seclore-1
+Bank Account Number	Contextual	0.958	contextual-ner-seclore-1
+Medication	Contextual	0.957	contextual-ner-seclore-1
+Religious / Philosophical Beliefs	Contextual	0.954	contextual-ner-seclore-1
+US Passport Number	Contextual	0.952	contextual-ner-seclore-1
+Postal / Residential Address	Contextual	0.952	contextual-ner-seclore-1
+Signature	Contextual	0.951	contextual-ner-seclore-2
+UAN (Universal Account Number)	Contextual	0.950	contextual-ner-seclore-2
+Card Expiry Date	Contextual	0.950	contextual-ner-seclore-3
+Diagnosis / Medical Condition	Contextual	0.950	contextual-ner-seclore-1
+Mental / Behavioural Health	Contextual	0.949	contextual-ner-seclore-3
+Employee ID	Contextual	0.943	contextual-ner-seclore-1
+ZIP Code	Contextual	0.942	contextual-ner-seclore-2
+Medicaid ID	Contextual	0.939	contextual-ner-seclore-1
+CPT / HCPCS / CDT Procedure Code	Contextual	0.938	contextual-ner-seclore-1
+Card PIN / PIN Block	Contextual	0.935	contextual-ner-seclore-2
+TPA Health Card / Member ID	Contextual	0.930	contextual-ner-seclore-1
+Username / Login ID	Contextual	0.926	contextual-ner-seclore-2
+Educational Qualification Details	Contextual	0.923	contextual-ner-seclore-2
+Medical Practitioner Registration Number (NMC / State Council)	Contextual	0.923	contextual-ner-seclore-3
+Marital Status	Contextual	0.922	contextual-ner-seclore-1
+geo_subdivision	Contextual	0.921	contextual-ner-seclore-1
+Ration Card Number	Contextual	0.921	contextual-ner-seclore-1
+Medical Procedure	Contextual	0.921	contextual-ner-seclore-1
+Place of Birth	Contextual	0.919	contextual-ner-seclore-3
+Medical Record Number (MRN)	Contextual	0.918	contextual-ner-seclore-1
+Vehicle License Plate Number	Contextual	0.914	contextual-ner-seclore-2
+Cardholder Name	Contextual	0.912	contextual-ner-seclore-1
+CKYC Number (KIN)	Contextual	0.892	contextual-ner-seclore-1
+Customer Account Number / Customer ID	Contextual	0.887	contextual-ner-seclore-1
