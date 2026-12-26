@@ -73,3 +73,9 @@ redis==5.2.0
 # Measure any backend before you trust it to drop findings -- on this VM laya
 # scored 4/10 and rejected three real values, `nli` 5/10 and rejected one:
 #   python scripts/probe_precision.py --backend laya
+
+# Duplicate-scan cache (app/services/dedup_cache.py). Optional at runtime:
+# if it is not importable the cache reports itself off and every scan runs
+# normally. Not yet on PyPI -- install from the sibling checkout with
+#   pip install -e ../jarvis_dedup
+# jarvis-dedup>=0.4.0

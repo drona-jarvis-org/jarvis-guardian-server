@@ -3,6 +3,14 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 
+class CacheHit(BaseModel):
+    """Why an answer came from cache instead of the pipeline."""
+    tier: str           # identical | same_content
+    similarity: float
+    message: str        # e.g. "7 finding(s) across 4 entity type(s)"
+    values_withheld: bool = True
+
+
 class EntitySummary(BaseModel):
     entity_type: str
     count: int
@@ -38,6 +46,13 @@ class EntityScanResponse(BaseModel):
     ok: bool = True
     has_sensitive_data: bool
     entities: list[EntitySummary] = Field(default_factory=list)
+    # Set when this answer came from the duplicate-scan cache rather than a
+    # fresh run. The cache keeps entity TYPES and never values, so on a hit
+    # `entity_value` is empty and `count` is 0 by necessity, not because
+    # nothing was found -- a caller that needs the values must say
+    # `?no_cache=1` and pay for the scan. Null on an ordinary scan.
+    # See app/services/dedup_cache.py.
+    cached: CacheHit | None = None
 
 
 class AnonymiseResponse(BaseModel):

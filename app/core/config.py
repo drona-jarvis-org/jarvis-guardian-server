@@ -399,6 +399,17 @@ class Settings:
         # mode says it stays put.
         self.precision = PrecisionConfig(**(raw.get("precision", {}) or {}))
 
+        # ── Duplicate-scan cache (jarvis-dedup) ─────────────────────────────
+        # Large documents dominate scan cost and the same ones are submitted
+        # repeatedly. jarvis-dedup fingerprints them so a repeat can be
+        # answered from the previous verdict. Fingerprints and entity TYPES
+        # only -- never the text, never a detected value -- which is also why
+        # a hit cannot serve mask or anonymise. See app/services/dedup_cache.py.
+        dedup = raw.get("dedup_cache", {}) or {}
+        self.dedup_cache_enabled: bool = bool(dedup.get("enabled", True))
+        self.dedup_cache_dir: str = str(dedup.get("dir") or "data/dedup")
+        self.dedup_threshold: float = float(dedup.get("threshold", 0.95))
+
         # ── The ensemble's vote ─────────────────────────────────────────────
         # How much of the ensemble must agree before an ensemble-only finding
         # is reported. Without this the answer was "one member, once".

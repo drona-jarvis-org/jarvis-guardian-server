@@ -212,6 +212,25 @@ ner_ensemble:
 #
 # `auto` never picks a backend that sends text off the host in a mode whose
 # contract says it stays put: in `local` mode it chooses kev ONLY when
+# ── Duplicate-scan cache ──────────────────────────────────────────────────
+# A document already scanned is answered from its previous verdict instead
+# of going through seven NER models again. Matching is jarvis-dedup's
+# (MinHash + LSH); only content of at least 1000 characters is considered.
+#
+# Stored: an irreversible fingerprint and the entity TYPES found. Never the
+# text, never a detected value -- so a cache hit can answer "what kinds of
+# sensitive data are in here" but cannot mask or anonymise, and those
+# endpoints always run the real pipeline.
+#
+# Off automatically, with one log line, if jarvis-dedup is not installed.
+dedup_cache:
+  enabled: ${JG_DEDUP_CACHE:-true}
+  dir: "${JG_DEDUP_CACHE_DIR:-data/dedup}"
+  # Only IDENTICAL and SAME_CONTENT tiers answer from cache. A near-duplicate
+  # is a different document: the usual difference between two copies of a
+  # form is the person named on it.
+  threshold: ${JG_DEDUP_THRESHOLD:-0.95}
+
 # ── The ensemble's vote ───────────────────────────────────────────────────
 # An ensemble-only finding is one no regex matched and no LLM read: purely
 # the NER models' opinion. run_ensemble concatenates every adapter's hits,

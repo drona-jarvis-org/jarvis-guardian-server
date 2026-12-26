@@ -1,0 +1,164 @@
+"""The duplicate-scan cache: what it answers, and what it must never keep."""
+import json
+
+import pytest
+
+from app.services import dedup_cache
+
+BIG = ("Patient discharge summary. " * 60) + "PAN ABCDE1234F, email a@b.com."
+SMALL = "PAN ABCDE1234F"
+
+
+@pytest.fixture(autouse=True)
+def _isolated(tmp_path, monkeypatch):
+    monkeypatch.setattr(dedup_cache.settings, "dedup_cache_dir", str(tmp_path))
+    monkeypatch.setattr(dedup_cache.settings, "dedup_cache_enabled", True)
+    dedup_cache._deduper = None
+    dedup_cache._unavailable = None
+    yield
+    dedup_cache._deduper = None
+    dedup_cache._unavailable = None
+
+
+def test_short_text_never_touches_the_cache():
+    """Below 1000 chars the pipeline is already fast, and a near-duplicate
+    judgement on a sentence is not worth making."""
+    assert len(SMALL) < dedup_cache.MIN_CHARS
+    assert dedup_cache.enabled(SMALL) is False
+
+
+def test_the_cache_is_optional(monkeypatch):
+    """A scanner that refused to start because a cache was missing would be
+    a worse scanner."""
+    monkeypatch.setattr(dedup_cache, "_get_deduper", lambda: None)
+    assert dedup_cache.enabled(BIG) is False
+    assert dedup_cache.lookup(BIG) is None
+    dedup_cache.remember(BIG, [{"type": "in_pan", "value": "ABCDE1234F"}])  # no raise
+
+
+def test_disabled_by_config(monkeypatch):
+    monkeypatch.setattr(dedup_cache.settings, "dedup_cache_enabled", False)
+    assert dedup_cache.enabled(BIG) is False
+
+
+def test_remember_stores_types_but_never_values(monkeypatch):
+    """The whole privacy claim in one test: if a detected value can be read
+    back out of the cache, the cache is a second copy of the data."""
+    stored = {}
+
+    class _FakeDeduper:
+        def add_source(self, source):
+            stored["indexed"] = True
+
+    monkeypatch.setattr(dedup_cache, "_get_deduper", lambda: _FakeDeduper())
+    findings = [{"type": "in_pan", "value": "ABCDE1234F"},
+                {"type": "email_address", "value": "priya@example.com"},
+                {"type": "in_pan", "value": "ZYXPV9876A"}]
+    dedup_cache.remember(BIG, findings)
+
+    with dedup_cache._side_conn() as conn:
+        rows = conn.execute("SELECT types, message FROM verdicts").fetchall()
+    assert rows, "nothing was written"
+    blob = json.dumps(rows)
+    for secret in ("ABCDE1234F", "priya@example.com", "ZYXPV9876A"):
+        assert secret not in blob, f"{secret} leaked into the cache"
+    assert sorted(json.loads(rows[0][0])) == ["email_address", "in_pan"]
+
+
+def test_the_document_text_is_not_stored_either(monkeypatch):
+    class _FakeDeduper:
+        def add_source(self, source):
+            pass
+
+    monkeypatch.setattr(dedup_cache, "_get_deduper", lambda: _FakeDeduper())
+    dedup_cache.remember(BIG, [{"type": "in_pan", "value": "ABCDE1234F"}])
+    raw = dedup_cache._side_db().read_bytes()
+    assert b"Patient discharge summary" not in raw
+
+
+def test_only_exact_tiers_answer_from_cache(monkeypatch):
+    """A near-duplicate is a DIFFERENT document -- the usual difference
+    between two copies of a form is the person named on it, so answering a
+    near-miss would report the wrong person's data."""
+    class _M:
+        def __init__(self, tier):
+            self.tier = tier
+            self.file_id = "whatever"
+            self.similarity = 0.96
+
+    class _FakeDeduper:
+        def find_similar(self, text, limit=None):
+            from jarvis_dedup.api import NEAR_DUPLICATE
+            return [_M(NEAR_DUPLICATE)]
+
+    monkeypatch.setattr(dedup_cache, "_get_deduper", lambda: _FakeDeduper())
+    assert dedup_cache.lookup(BIG) is None
+
+
+def test_a_lookup_failure_falls_back_to_scanning(monkeypatch):
+    """The cache is an optimisation. It must never be able to fail a scan."""
+    class _Boom:
+        def find_similar(self, text, limit=None):
+            raise RuntimeError("store corrupt")
+
+    monkeypatch.setattr(dedup_cache, "_get_deduper", lambda: _Boom())
+    assert dedup_cache.lookup(BIG) is None
+
+
+def test_a_remember_failure_does_not_lose_the_scan(monkeypatch):
+    class _Boom:
+        def add_source(self, source):
+            raise RuntimeError("disk full")
+
+    monkeypatch.setattr(dedup_cache, "_get_deduper", lambda: _Boom())
+    dedup_cache.remember(BIG, [{"type": "in_pan", "value": "X"}])  # must not raise
+
+
+# ── Against the real library, not a fake ────────────────────────────────────
+# The tests above pin the contract with stubs. These exercise jarvis-dedup
+# itself, because the thing most likely to break is the assumption that
+# add_source indexes in-memory bytes and find_similar then recognises them.
+
+jarvis_dedup = pytest.importorskip("jarvis_dedup")
+
+
+def test_a_document_is_recognised_on_its_second_submission():
+    findings = [{"type": "in_pan", "value": "ABCDE1234F"},
+                {"type": "email_address", "value": "priya@example.com"}]
+    assert dedup_cache.lookup(BIG) is None, "corpus should start empty"
+
+    dedup_cache.remember(BIG, findings)
+
+    hit = dedup_cache.lookup(BIG)
+    assert hit is not None, "the same document was not recognised"
+    from jarvis_dedup.api import IDENTICAL, SAME_CONTENT
+    assert hit.tier in (IDENTICAL, SAME_CONTENT)
+    assert sorted(hit.types) == ["email_address", "in_pan"]
+    assert "2 finding(s)" in hit.message
+
+
+def test_a_different_document_is_not_a_hit():
+    dedup_cache.remember(BIG, [{"type": "in_pan", "value": "ABCDE1234F"}])
+    other = ("Quarterly revenue commentary. " * 60) + "No personal data here."
+    assert dedup_cache.lookup(other) is None
+
+
+def test_indexing_writes_no_document_text_to_disk(tmp_path):
+    """add_source is used precisely so content never lands on disk. If the
+    library ever changed to spool through a temp file this would catch it."""
+    dedup_cache.remember(BIG, [{"type": "in_pan", "value": "ABCDE1234F"}])
+    needle = b"Patient discharge summary"
+    for p in tmp_path.rglob("*"):
+        if p.is_file():
+            assert needle not in p.read_bytes(), f"document text found in {p.name}"
+
+
+def test_a_clean_document_caches_its_clean_verdict():
+    """'Nothing found' is worth caching too -- re-scanning a known-clean
+    export through seven models buys nothing."""
+    clean = "Quarterly revenue commentary with no personal data. " * 30
+    dedup_cache.remember(clean, [])
+    hit = dedup_cache.lookup(clean)
+    assert hit is not None
+    assert hit.types == []
+    assert hit.message == "no sensitive data found"
