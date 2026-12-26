@@ -1,0 +1,468 @@
+{
+  "_comment": "Per-entity F1 for the NER ensemble, used by app/pipeline/ensemble_vote.py. Each value is the best F1 that entity scored in the training run of a checkpoint in service where that run scored it (exact=true), else in a sibling run of the same model (exact=false). Regenerate with scripts/gen_entity_f1.py. An entity absent from `entities` has never been measured -- see `unmeasured`.",
+  "_source": "studio/ner_runs/<run>/state.json :: stages.regress.result.members.<model>.reference_f1",
+  "_measured_without_voting": true,
+  "entities": {
+    "bank_account_number": {
+      "f1": 0.6207,
+      "model": "nuner_zero",
+      "run": "ner-20261223-055849-9e4c",
+      "exact": true
+    },
+    "biometric_identifier": {
+      "f1": 0.8,
+      "model": "nuner_zero",
+      "run": "ner-20261222-061732-4eff",
+      "exact": false
+    },
+    "blood_group": {
+      "f1": 0.6301,
+      "model": "gliner_multi_v21",
+      "run": "ner-20261221-142237-b92d",
+      "exact": false
+    },
+    "card_expiration_date": {
+      "f1": 0.5641,
+      "model": "kn_gliner_pii_l",
+      "run": "ner-20261222-051121-97bc",
+      "exact": false
+    },
+    "card_pin_block": {
+      "f1": 0.7386,
+      "model": "nuner_zero",
+      "run": "ner-20261221-222514-7247",
+      "exact": false
+    },
+    "card_service_code": {
+      "f1": 0.7042,
+      "model": "kn_gliner_pii_l",
+      "run": "ner-20261222-095925-3f74",
+      "exact": false
+    },
+    "card_verification_code": {
+      "f1": 0.766,
+      "model": "gliner_multi_v21",
+      "run": "ner-20261222-062532-5b27",
+      "exact": false
+    },
+    "cardholder_name": {
+      "f1": 0.4783,
+      "model": "kn_gliner_pii_l",
+      "run": "ner-20261223-004552-8bba",
+      "exact": true
+    },
+    "credit_score": {
+      "f1": 0.8031,
+      "model": "kn_gliner_pii_l",
+      "run": "ner-20261222-051121-97bc",
+      "exact": false
+    },
+    "customer_id": {
+      "f1": 0.7865,
+      "model": "kn_gliner_pii_l",
+      "run": "ner-20261223-004552-8bba",
+      "exact": true
+    },
+    "date_of_birth": {
+      "f1": 0.6731,
+      "model": "nuner_zero",
+      "run": "ner-20261222-030555-ecfd",
+      "exact": false
+    },
+    "disability_status": {
+      "f1": 0.6566,
+      "model": "nuner_zero",
+      "run": "ner-20261221-163448-9af9",
+      "exact": false
+    },
+    "education_details": {
+      "f1": 0.6379,
+      "model": "gliner_multi_v21",
+      "run": "ner-20261223-102537-7232",
+      "exact": true
+    },
+    "email_address": {
+      "f1": 0.9801,
+      "model": "kn_gliner_pii_l",
+      "run": "ner-20261223-004552-8bba",
+      "exact": true
+    },
+    "employee_id": {
+      "f1": 0.8571,
+      "model": "nuner_zero",
+      "run": "ner-20261223-055849-9e4c",
+      "exact": true
+    },
+    "employer_name": {
+      "f1": 0.5213,
+      "model": "nuner_zero",
+      "run": "ner-20261221-142237-af62",
+      "exact": false
+    },
+    "fax_number": {
+      "f1": 0.8088,
+      "model": "nuner_zero",
+      "run": "ner-20261221-142237-af62",
+      "exact": false
+    },
+    "full_face_photograph": {
+      "f1": 0.7954,
+      "model": "nuner_zero",
+      "run": "ner-20261221-142237-af62",
+      "exact": false
+    },
+    "gender": {
+      "f1": 0.741,
+      "model": "gliner_multi_v21",
+      "run": "ner-20261223-102537-7232",
+      "exact": true
+    },
+    "genetic_information": {
+      "f1": 0.7619,
+      "model": "gliner_multi_v21",
+      "run": "ner-20261222-130754-9030",
+      "exact": false
+    },
+    "geo_subdivision": {
+      "f1": 0.3695,
+      "model": "gliner_multi_v21",
+      "run": "ner-20261223-102537-7232",
+      "exact": true
+    },
+    "health_plan_member_id": {
+      "f1": 0.3943,
+      "model": "nuner_zero",
+      "run": "ner-20261222-085325-6b67",
+      "exact": false
+    },
+    "health_service_date": {
+      "f1": 0.6794,
+      "model": "nuner_zero",
+      "run": "ner-20261221-142237-af62",
+      "exact": false
+    },
+    "icd_code": {
+      "f1": 0.7883,
+      "model": "kn_gliner_pii_l",
+      "run": "ner-20261221-044329-f870",
+      "exact": true
+    },
+    "imei_number": {
+      "f1": 0.616,
+      "model": "nuner_zero",
+      "run": "ner-20261221-032104-285f",
+      "exact": true
+    },
+    "immunization_record": {
+      "f1": 0.7808,
+      "model": "nuner_zero",
+      "run": "ner-20261221-142237-af62",
+      "exact": false
+    },
+    "in_aadhaar": {
+      "f1": 0.563,
+      "model": "nuner_zero",
+      "run": "ner-20261220-080733-f122",
+      "exact": true
+    },
+    "in_aadhaar_vid": {
+      "f1": 0.8159,
+      "model": "nuner_zero",
+      "run": "ner-20261221-032104-285f",
+      "exact": true
+    },
+    "in_abha_address": {
+      "f1": 0.7037,
+      "model": "nuner_zero",
+      "run": "ner-20261220-080733-f122",
+      "exact": true
+    },
+    "in_abha_number": {
+      "f1": 0.4384,
+      "model": "nuner_zero",
+      "run": "ner-20261220-080733-f122",
+      "exact": true
+    },
+    "in_ckyc_number": {
+      "f1": 0.8299,
+      "model": "kn_gliner_pii_l",
+      "run": "ner-20261223-004552-8bba",
+      "exact": true
+    },
+    "in_gstin": {
+      "f1": 0.4381,
+      "model": "nuner_zero",
+      "run": "ner-20261220-080733-f122",
+      "exact": true
+    },
+    "in_medical_registration": {
+      "f1": 0.8125,
+      "model": "nuner_zero",
+      "run": "ner-20261223-055849-9e4c",
+      "exact": true
+    },
+    "in_passport_number": {
+      "f1": 0.7421,
+      "model": "gliner_pii",
+      "run": "ner-20261221-060712-a32c",
+      "exact": true
+    },
+    "in_pin_code": {
+      "f1": 0.3776,
+      "model": "nuner_zero",
+      "run": "ner-20261221-142237-af62",
+      "exact": false
+    },
+    "in_ration_card": {
+      "f1": 0.6541,
+      "model": "kn_gliner_pii_l",
+      "run": "ner-20261223-004552-8bba",
+      "exact": true
+    },
+    "in_uan": {
+      "f1": 0.8699,
+      "model": "gliner_multi_v21",
+      "run": "ner-20261221-192630-87bb",
+      "exact": false
+    },
+    "in_upi_id": {
+      "f1": 0.5029,
+      "model": "nuner_zero",
+      "run": "ner-20261220-080733-f122",
+      "exact": true
+    },
+    "in_vehicle_registration": {
+      "f1": 0.3704,
+      "model": "nuner_zero",
+      "run": "ner-20261220-080733-f122",
+      "exact": true
+    },
+    "in_voter_id": {
+      "f1": 0.5705,
+      "model": "kn_gliner_pii_l",
+      "run": "ner-20261221-044329-f870",
+      "exact": true
+    },
+    "ip_address": {
+      "f1": 0.5446,
+      "model": "kn_gliner_pii_l",
+      "run": "ner-20261221-044329-f870",
+      "exact": true
+    },
+    "job_title": {
+      "f1": 0.6787,
+      "model": "kn_gliner_pii_l",
+      "run": "ner-20261223-004552-8bba",
+      "exact": true
+    },
+    "lab_test_result": {
+      "f1": 0.7329,
+      "model": "nuner_zero",
+      "run": "ner-20261221-142237-af62",
+      "exact": false
+    },
+    "mac_address": {
+      "f1": 0.5801,
+      "model": "kn_gliner_pii_l",
+      "run": "ner-20261221-044329-f870",
+      "exact": true
+    },
+    "marital_status": {
+      "f1": 0.7882,
+      "model": "kn_gliner_pii_l",
+      "run": "ner-20261223-004552-8bba",
+      "exact": true
+    },
+    "medical_condition": {
+      "f1": 0.6959,
+      "model": "nuner_zero",
+      "run": "ner-20261221-222514-7247",
+      "exact": false
+    },
+    "medical_procedure": {
+      "f1": 0.7148,
+      "model": "kn_gliner_pii_l",
+      "run": "ner-20261223-004552-8bba",
+      "exact": true
+    },
+    "medical_record_number": {
+      "f1": 0.7368,
+      "model": "kn_gliner_pii_l",
+      "run": "ner-20261223-004552-8bba",
+      "exact": true
+    },
+    "medication_prescription": {
+      "f1": 0.7111,
+      "model": "gliner_multi_v21",
+      "run": "ner-20261223-102537-7232",
+      "exact": true
+    },
+    "mental_health_info": {
+      "f1": 0.7735,
+      "model": "nuner_zero",
+      "run": "ner-20261221-222514-7247",
+      "exact": false
+    },
+    "nationality": {
+      "f1": 0.5915,
+      "model": "gliner_multi_v21",
+      "run": "ner-20261223-102537-7232",
+      "exact": true
+    },
+    "payment_card_number": {
+      "f1": 0.7273,
+      "model": "nuner_zero",
+      "run": "ner-20261220-080733-f122",
+      "exact": true
+    },
+    "person_name": {
+      "f1": 0.0313,
+      "model": "gliner_multi_v21",
+      "run": "ner-20261221-142237-b92d",
+      "exact": false
+    },
+    "place_of_birth": {
+      "f1": 0.7372,
+      "model": "kn_gliner_pii_l",
+      "run": "ner-20261223-004552-8bba",
+      "exact": true
+    },
+    "political_affiliation": {
+      "f1": 0.8496,
+      "model": "nuner_zero",
+      "run": "ner-20261221-192642-e532",
+      "exact": false
+    },
+    "postal_address": {
+      "f1": 0.4639,
+      "model": "gliner_multi_v21",
+      "run": "ner-20261223-102537-7232",
+      "exact": true
+    },
+    "procedure_code": {
+      "f1": 0.6267,
+      "model": "gliner_multi_v21",
+      "run": "ner-20261223-102537-7232",
+      "exact": true
+    },
+    "professional_license_number": {
+      "f1": 0.6623,
+      "model": "kn_gliner_pii_l",
+      "run": "ner-20261222-135754-5e92",
+      "exact": false
+    },
+    "race_ethnicity": {
+      "f1": 0.7652,
+      "model": "nuner_zero",
+      "run": "ner-20261221-222514-7247",
+      "exact": false
+    },
+    "religion": {
+      "f1": 0.7362,
+      "model": "gliner_multi_v21",
+      "run": "ner-20261223-102537-7232",
+      "exact": true
+    },
+    "salary_income": {
+      "f1": 0.6861,
+      "model": "nuner_zero",
+      "run": "ner-20261222-085325-6b67",
+      "exact": false
+    },
+    "social_media_handle": {
+      "f1": 0.786,
+      "model": "kn_gliner_pii_l",
+      "run": "ner-20261222-095925-3f74",
+      "exact": false
+    },
+    "us_alien_registration_number": {
+      "f1": 0.8115,
+      "model": "kn_gliner_pii_l",
+      "run": "ner-20261221-044329-f870",
+      "exact": true
+    },
+    "us_dea_number": {
+      "f1": 0.5794,
+      "model": "nuner_zero",
+      "run": "ner-20261220-080733-f122",
+      "exact": true
+    },
+    "us_drivers_license": {
+      "f1": 0.4598,
+      "model": "gliner_multi_v21",
+      "run": "ner-20261223-102537-7232",
+      "exact": true
+    },
+    "us_itin": {
+      "f1": 0.7721,
+      "model": "nuner_zero",
+      "run": "ner-20261221-065510-5545",
+      "exact": false
+    },
+    "us_license_plate": {
+      "f1": 0.7847,
+      "model": "nuner_zero",
+      "run": "ner-20261223-055849-9e4c",
+      "exact": true
+    },
+    "us_medicaid_id": {
+      "f1": 0.5143,
+      "model": "kn_gliner_pii_l",
+      "run": "ner-20261223-004552-8bba",
+      "exact": true
+    },
+    "us_medicare_mbi": {
+      "f1": 0.7737,
+      "model": "gliner_pii",
+      "run": "ner-20261221-060712-a32c",
+      "exact": true
+    },
+    "us_ndc": {
+      "f1": 0.5385,
+      "model": "nuner_zero",
+      "run": "ner-20261220-080733-f122",
+      "exact": true
+    },
+    "us_npi": {
+      "f1": 0.6352,
+      "model": "nuner_zero",
+      "run": "ner-20261221-032104-285f",
+      "exact": true
+    },
+    "us_ssn": {
+      "f1": 0.4819,
+      "model": "kn_gliner_pii_l",
+      "run": "ner-20261221-044329-f870",
+      "exact": true
+    },
+    "username": {
+      "f1": 0.7113,
+      "model": "nuner_zero",
+      "run": "ner-20261222-085325-6b67",
+      "exact": false
+    },
+    "vehicle_identification_number": {
+      "f1": 0.4206,
+      "model": "nuner_zero",
+      "run": "ner-20261220-080733-f122",
+      "exact": true
+    }
+  },
+  "unmeasured": [
+    "advertising_id",
+    "age",
+    "card_track_data",
+    "device_serial_number",
+    "geolocation",
+    "in_caste_category",
+    "in_driving_licence",
+    "in_pan",
+    "phone_number",
+    "sexual_orientation",
+    "signature",
+    "url_personal",
+    "us_ein",
+    "us_passport_number",
+    "us_zip_code"
+  ]
+}

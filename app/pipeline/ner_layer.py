@@ -23,10 +23,15 @@ from app.pipeline.entity_types import normalize_type
 
 
 def merge(presidio_ner_hits: list[EntityHit], ensemble_hits: list[EntityHit]) -> list[dict]:
-    """[{value, type, sources}] — the layer's canonical spans, sub-model span
+    """[{value, type, sources, votes}] — the layer's canonical spans, sub-model span
     differences already merged. `sources` is the set of every EntityHit.model
     that contributed to a cluster (e.g. "presidio:SpacyRecognizer", "model_1",
-    "model_3") — trace attribution only, not consumed by voting."""
+    "model_3") — trace attribution only.
+
+    `votes` is {model: best score that model gave this cluster}: the same
+    information with the number kept. It IS consumed — see
+    app/pipeline/ensemble_vote.py, where how many models agreed, and how
+    strongly, decides whether an ensemble-only finding survives."""
     hits, dropped = [], []
     for h in presidio_ner_hits + ensemble_hits:
         if span_sanity.is_implausible(normalize_type(h.type), h.value):
@@ -40,4 +45,16 @@ def merge(presidio_ner_hits: list[EntityHit], ensemble_hits: list[EntityHit]) ->
         pipeline_log.info("ner span guard dropped %d implausible span(s): %s",
                           len(dropped), "; ".join(dropped[:8]))
     clusters = entity_match.cluster_hits(hits)
-    return [{"value": c.value, "type": c.type, "sources": set(c.models)} for c in clusters]
+    out = []
+    for c in clusters:
+        # One model can hit the same cluster twice (two spans of the same
+        # value). That is one voter, not two, so keep its best score rather
+        # than letting a repeat inflate the count.
+        votes: dict[str, float] = {}
+        for h in c.hits:
+            score = float(h.score or 0.0)
+            if score > votes.get(h.model, -1.0):
+                votes[h.model] = score
+        out.append({"value": c.value, "type": c.type,
+                    "sources": set(c.models), "votes": votes})
+    return out

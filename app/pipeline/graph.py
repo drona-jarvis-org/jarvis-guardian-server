@@ -60,6 +60,7 @@ from app.models import presidio_adapter, registry
 from app.pipeline import (
     clustering,
     context_window,
+    ensemble_vote,
     entity_match,
     llm_layer,
     ner_layer,
@@ -138,19 +139,24 @@ def _detect_chunk(chunk: str) -> list[dict]:
                         m["value"] = e["value"]
                     m["layers"].add(layer_name)
                     m["sources"] |= e.get("sources", set())
+                    for mdl, sc in (e.get("votes") or {}).items():
+                        if sc > m["votes"].get(mdl, -1.0):
+                            m["votes"][mdl] = sc
                     if e.get("context") and not m.get("context"):
                         m["context"] = e["context"]
                     placed = True
                     break
             if not placed:
                 merged.append({"value": e["value"], "type": e["type"], "layers": {layer_name},
-                               "sources": set(e.get("sources", ())), "context": e.get("context")})
+                               "sources": set(e.get("sources", ())),
+                               "votes": dict(e.get("votes") or {}),
+                               "context": e.get("context")})
     return merged
 
 
 def _merge_entities(all_entities: list[list[dict]]) -> list[dict]:
     """Cross-chunk merge: same (type, value-contains-or-equals) entity found
-    in multiple chunks unions its layer-sets (and sources/context, same
+    in multiple chunks unions its layer-sets (and sources/votes/context, same
     first-non-empty-wins rule as the per-chunk merge above)."""
     merged: list[dict] = []
     for chunk_entities in all_entities:
@@ -162,13 +168,20 @@ def _merge_entities(all_entities: list[list[dict]]) -> list[dict]:
                         m["value"] = e["value"]
                     m["layers"] |= e["layers"]
                     m["sources"] |= e.get("sources", set())
+                    # Best score per model across chunks: the same model
+                    # finding the same value twice is still one voter.
+                    for mdl, sc in (e.get("votes") or {}).items():
+                        if sc > m["votes"].get(mdl, -1.0):
+                            m["votes"][mdl] = sc
                     if e.get("context") and not m.get("context"):
                         m["context"] = e["context"]
                     placed = True
                     break
             if not placed:
                 merged.append({"value": e["value"], "type": e["type"], "layers": set(e["layers"]),
-                               "sources": set(e.get("sources", set())), "context": e.get("context")})
+                               "sources": set(e.get("sources", set())),
+                               "votes": dict(e.get("votes") or {}),
+                               "context": e.get("context")})
     return merged
 
 
@@ -263,6 +276,42 @@ def _detect_chunks_node(state: GuardState) -> dict:
                    "confidence but not drop a finding — set "
                    "precision.allow_downgrade=true to let it)",
                    refused, precision.resolve())
+
+    # ── The ensemble's vote ────────────────────────────────────────────────
+    # Everything above can only move a finding's confidence. This is the one
+    # stage that asks whether an ensemble-only finding should exist at all:
+    # how many models agreed, how strongly, what the adjudicator said, and
+    # whether that entity's own F1 is good enough to be trusted.
+    #
+    # It runs here, after adjudication, because two of the three rules need
+    # the verdict. Findings with regex or LLM evidence are not judged --
+    # a checksummed regex match is not a model's guess (ensemble_vote.applies_to).
+    if settings.ensemble_vote.enabled and settings.precision_control_enabled:
+        voted_out = []
+        for e in merged:
+            if not ensemble_vote.applies_to(e["layers"]):
+                continue
+            verdict = verdicts.get(e["value"])
+            confirmed = verdict.get("confirmed") if verdict else None
+            d = ensemble_vote.decide(e["type"], e.get("votes") or {}, confirmed)
+            e["vote_rule"] = d.rule
+            if not d.keep:
+                e["bucket"] = LOW          # finalize drops `low`
+                voted_out.append(f"{e['type']}={e['value'][:28]!r} ({d.detail})")
+        if voted_out:
+            trace.line("  %-18s dropped %d ensemble-only finding(s): %s",
+                       "ensemble_vote", len(voted_out), "; ".join(voted_out[:6]))
+        else:
+            trace.line("  %-18s no ensemble-only finding failed the rules",
+                       "ensemble_vote")
+    elif settings.ensemble_vote.enabled:
+        # Rules 1 and 2 are unevaluable without a verdict, so rather than
+        # silently falling back to "rule 3 only" -- which would quietly drop
+        # every finding fewer than three models agreed on -- the stage steps
+        # aside and says so.
+        trace.stage_skipped("ensemble_vote",
+                            "detection.precision_control=false (rules 1 and 2 "
+                            "need an adjudicator)")
 
     return {"entities": merged}
 

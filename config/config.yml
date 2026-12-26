@@ -212,6 +212,35 @@ ner_ensemble:
 #
 # `auto` never picks a backend that sends text off the host in a mode whose
 # contract says it stays put: in `local` mode it chooses kev ONLY when
+# ── The ensemble's vote ───────────────────────────────────────────────────
+# An ensemble-only finding is one no regex matched and no LLM read: purely
+# the NER models' opinion. run_ensemble concatenates every adapter's hits,
+# so without this one model firing once was enough to report it -- which is
+# how a GitLab token was reported as a card service code.
+#
+# A finding now has to satisfy one of three rules, and clear the entity's
+# own measured F1 floor:
+#
+#   rule 1   one model  >= high_confidence  AND precision control agrees
+#   rule 2   two models >= vote_confidence  AND precision control agrees
+#   rule 3   three models >= vote_confidence -- precision NOT consulted
+#
+# Rule 3 outranks the adjudicator on purpose: three independent models
+# agreeing beats one decision model's opinion, so it survives a kev "no".
+ensemble_vote:
+  enabled: ${JG_ENSEMBLE_VOTE:-true}
+  # Per-entity F1 floor, read from config/ner_entity_f1.json.
+  f1_floor: ${JG_ENSEMBLE_VOTE_F1_FLOOR:-0.7}
+  high_confidence: ${JG_ENSEMBLE_VOTE_HIGH:-0.90}
+  vote_confidence: ${JG_ENSEMBLE_VOTE_AGREE:-0.80}
+  majority_votes: ${JG_ENSEMBLE_VOTE_MAJORITY:-2}
+  consensus_votes: ${JG_ENSEMBLE_VOTE_CONSENSUS:-3}
+  # An entity with no published F1. false is the strict reading: no
+  # measurement, no finding. Note that this silently disables any entity
+  # whose score simply has not been published yet, so the count is logged
+  # when the table loads.
+  unmeasured_keeps: ${JG_ENSEMBLE_VOTE_UNMEASURED_KEEPS:-false}
+
 # JG_PRECISION_KEV_URL names this machine or the compose network.
 precision:
   # Default kev, fall back to nli automatically. kev-v9 is the only backend

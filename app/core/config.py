@@ -249,6 +249,37 @@ def _load_yaml(path: Path) -> dict[str, Any]:
         return _expand_env(yaml.safe_load(f) or {})
 
 
+class EnsembleVoteConfig(BaseModel):
+    """When does an ensemble-only finding survive?
+
+    Three rules, any one of which keeps it (app/pipeline/ensemble_vote.py):
+
+        1  one model  >= high_confidence  and precision control agrees
+        2  two models >= vote_confidence  and precision control agrees
+        3  three models >= vote_confidence -- precision control not consulted
+
+    plus, in every case, a measured per-entity F1 above `f1_floor`.
+
+    Before this existed, one model firing once was enough, which is how a
+    GitLab token came to be reported as a card service code.
+
+    Rule 3 deliberately outranks the adjudicator: three independent models
+    agreeing is better evidence than one decision model's opinion. Rules 1
+    and 2 are too thin to stand alone and so require it.
+    """
+    enabled: bool = True
+    f1_floor: float = 0.7
+    high_confidence: float = 0.90   # rule 1: one model, this sure
+    vote_confidence: float = 0.80   # rules 2 and 3: each agreeing model
+    majority_votes: int = 2         # rule 2
+    consensus_votes: int = 3        # rule 3
+    # An entity with no published F1: keep it, or drop it? False is the
+    # strict reading -- no measurement, no finding -- and it disables any
+    # entity whose score has not been published, so the number of entities
+    # in that position is logged when the table loads.
+    unmeasured_keeps: bool = False
+
+
 class Settings:
     def __init__(self, raw: dict[str, Any], secrets: Secrets):
         self._raw = raw
@@ -367,6 +398,12 @@ class Settings:
         # table and the rule that auto will not send text off a host whose
         # mode says it stays put.
         self.precision = PrecisionConfig(**(raw.get("precision", {}) or {}))
+
+        # ── The ensemble's vote ─────────────────────────────────────────────
+        # How much of the ensemble must agree before an ensemble-only finding
+        # is reported. Without this the answer was "one member, once".
+        self.ensemble_vote = EnsembleVoteConfig(
+            **(raw.get("ensemble_vote", {}) or {}))
 
         # ── Guardian (credential/secret gate — /api/v1/guardian/*) ─────────
         # A view over the detection pipeline, selecting findings by entity
