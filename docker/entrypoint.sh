@@ -17,6 +17,16 @@ case "$MODE" in
 esac
 [ "${JG_NER_LAYER:-}" = "true" ] && need_spacy=true
 
+# The model goes in the MODELS VOLUME, not the venv. The image runs as uid
+# 10001, which owns /app and /models and nothing else, so `spacy download`
+# into site-packages is refused outright -- a fresh deployment with the NER
+# layer on could never fetch its model, and failed seven times over with a
+# permission error that named pip rather than the real problem. Putting it on
+# the volume is also what makes the download happen once per volume instead
+# of once per image upgrade, which is what this has always claimed to do.
+SPACY_DIR="${JG_SPACY_DIR:-/models/spacy}"
+export PYTHONPATH="$SPACY_DIR${PYTHONPATH:+:$PYTHONPATH}"
+
 if [ "$need_spacy" = true ]; then
   SPACY_MODEL="${JG_SPACY_MODEL:-en_core_web_lg}"
   if ! python -c "import spacy,sys; spacy.util.get_package_path('$SPACY_MODEL')" >/dev/null 2>&1; then
@@ -25,8 +35,15 @@ if [ "$need_spacy" = true ]; then
       log "Pre-seed the model volume, or start once with JG_OFFLINE=false. See docs/DEPLOYMENT.md."
       exit 1
     fi
-    log "downloading spaCy $SPACY_MODEL (~587MB, once per model volume)"
-    python -m spacy download "$SPACY_MODEL"
+    log "downloading spaCy $SPACY_MODEL (~587MB, once per model volume) -> $SPACY_DIR"
+    mkdir -p "$SPACY_DIR"
+    # Trailing arguments are handed to pip. --target puts the package on the
+    # volume; PYTHONPATH above is what makes it importable afterwards.
+    python -m spacy download "$SPACY_MODEL" --target "$SPACY_DIR" --no-cache-dir
+    python -c "import spacy,sys; spacy.util.get_package_path('$SPACY_MODEL')" >/dev/null 2>&1 || {
+      log "ERROR: $SPACY_MODEL still not importable from $SPACY_DIR after download."
+      exit 1
+    }
   else
     log "spaCy $SPACY_MODEL present"
   fi
