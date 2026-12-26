@@ -364,6 +364,33 @@ _PROSE_TYPES = {"person_name", "name", "postal_address", "address",
 _SCREAMING_SNAKE = re.compile(r"\A[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\Z")
 
 
+_PERSON_TYPES = {"person_name", "name"}
+_DIGIT_RUN = re.compile(r"\d\d")
+
+
+def _looks_like_a_person(value: str) -> bool:
+    """False for a span a person's name cannot be.
+
+    On a CSV row the NER layer offered `ABCDE1234F,+91 98200` as a person
+    name -- a span starting inside a PAN, crossing a field boundary and
+    stopping halfway through a phone number. Anonymising that replaced all
+    of it with one invented name, and the row came back with four fields
+    instead of five: a file remediated into something that no longer parsed.
+
+    Two properties rule it out and neither rules out a real name. Names do
+    not carry runs of digits (a lone roman-numeral suffix has none), and a
+    name does not contain a newline. Commas are left alone deliberately --
+    "Nair, Arjun" is a name the way people write it in a list.
+
+    This is the same class of guard as _looks_like_a_code_identifier above,
+    and it runs in the same place: on NER output only, because the regex
+    layer's spans are bounded by their own patterns and do not need it.
+    """
+    if "\n" in value or "\r" in value:
+        return False
+    return not _DIGIT_RUN.search(value)
+
+
 def _looks_like_a_code_identifier(value: str) -> bool:
     """True for a token that is an identifier, not a person or a place.
 
@@ -457,6 +484,9 @@ def predict(text: str) -> tuple[list[EntityHit], list[EntityHit]]:
         # never overruled here.
         if (recognizer == _NER_RECOGNIZER and etype in _PROSE_TYPES
                 and _looks_like_a_code_identifier(value)):
+            continue
+        if (recognizer == _NER_RECOGNIZER and etype in _PERSON_TYPES
+                and not _looks_like_a_person(value)):
             continue
         hit = EntityHit(value=value, type=etype,
                         score=float(r.score), model=f"presidio:{recognizer}", start=r.start, end=r.end)

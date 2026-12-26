@@ -273,3 +273,38 @@ def test_real_names_in_prose_still_detected(text, expected):
 def test_which_shapes_count_as_a_code_identifier(value, rejected):
     from app.models.presidio_adapter import _looks_like_a_code_identifier
     assert _looks_like_a_code_identifier(value) is rejected, value
+
+
+def test_a_person_name_span_does_not_cross_a_csv_field():  # noqa: D401
+    """A name span that runs through a delimiter drops a column.
+
+    On a CSV row the NER layer offered `ABCDE1234F,+91 98200` as a person
+    name: starting inside a PAN, crossing the comma, stopping halfway
+    through a phone. Anonymising replaced the lot with one invented name and
+    the row came back with one fewer field.
+    """
+    import re
+
+    from app.models import presidio_adapter
+    from app.pipeline.entity_types import normalize_type
+
+    _require_ner(presidio_adapter)
+    presidio_adapter.load()
+    row = ("Priya Sharma,priya.sharma@example.com,ABCDE1234F,"
+           "+91 98200 12345,4111 1111 1111 1111")
+    _, ner = presidio_adapter.predict(row)
+    names = [row[h.start:h.end] for h in ner
+             if normalize_type(h.type) in ("person_name", "name")]
+    assert "Priya Sharma" in names
+    for n in names:
+        assert not re.search(r"\d\d", n), f"{n!r} is not a person's name"
+
+
+def test_which_spans_can_be_a_person():
+    from app.models import presidio_adapter
+
+    assert presidio_adapter._looks_like_a_person("Priya Sharma")
+    assert presidio_adapter._looks_like_a_person("Nair, Arjun")
+    assert presidio_adapter._looks_like_a_person("Henry VIII")
+    assert not presidio_adapter._looks_like_a_person("ABCDE1234F,+91 98200")
+    assert not presidio_adapter._looks_like_a_person("Priya\nSharma")

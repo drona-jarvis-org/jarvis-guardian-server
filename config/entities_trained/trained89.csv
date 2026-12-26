@@ -2,7 +2,7 @@ slug,entity_name,description,regex_patterns,validator,context_keywords,ner_label
 person_name,Person Name,"Full or partial name of an individual: first, middle, last name, initials or alias.",,,"person,name",person name,"ner,llm",true,true,0.85,pii,"India, USA",NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(A); India DPDP Act 2023,high
 email_address,Email Address,Electronic mail address in local-part@domain format that can be tied to an individual.,"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",,"email,e-mail,mail id",email address,all,true,false,0.85,pii,"India, USA",NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(F); India DPDP Act 2023,high
 phone_number,Phone Number,"Mobile or landline number; India +91 10-digit (6-9 start), USA +1 NPA-NXX-XXXX format.","(?i:\b(?:mobile|phone|tel|telephone|cell|contact\s*(?:no\.?|number|#)?|fax|whatsapp)\b[\s\S]{0,15}?\+?\d[\d ()\-.]{6,17}\d\b)
-\+\d{1,3}[ -]?(?:\(?\d{1,4}\)?[ -.]?){1,5}\d{2,4}\b
+\+\d{1,3}[ -]?(?:\(?\d{1,4}\)?[ .-]?){1,5}\d{2,4}\b
 (?<![\d-])\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}(?![\d-])
 \b(?:\+91[ -]?|0)?[6-9][0-9]{4}[ -]?[0-9]{5}\b",,"phone,number",phone number,all,true,false,0.85,pii,"India, USA",NIST SP 800-122; HIPAA 45 CFR 164.514(b)(2)(i)(D); India DPDP Act 2023,high
 fax_number,Fax Number,"Facsimile number of an individual; phone-number format, identified by a fax keyword nearby.","(?i:\b(?:fax|facsimile|telefax|f\.?a\.?x\.?)\b\s*(?:no\.?|number)?\s*[:=]?\s*)\+?[\d][\d ()\-.]{6,20}\d",,"fax,number",fax number,"ner,llm",true,true,0.85,pii,"India, USA",HIPAA 45 CFR 164.514(b)(2)(i)(E),high
