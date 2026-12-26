@@ -42,6 +42,15 @@ services:
     volumes:
       - kevsrc:/opt/kev
       - models:/models
+      # A kev checkpoint already on this host. KEV_MODEL_REPO below is passed
+      # straight to `kev.serve --run`, which takes a path as readily as a repo
+      # id, so a gated or unpublished checkpoint needs no Hub access:
+      #   KEV_LOCAL_MODELS=/srv/checkpoints/kev
+      #   KEV_MODEL_REPO=/local-models/kev_seclore_v9
+      #   JG_PRECISION_KEV_MODEL=kev_seclore_v9
+      # The adapter still needs its base model; put the HF cache on the
+      # `models` volume (HF_HOME below) or mount one that already has it.
+      - ${KEV_LOCAL_MODELS:-./config}:/local-models:ro
     expose: ["8009"]
     restart: unless-stopped
     deploy:
@@ -67,6 +76,9 @@ services:
       # Named `kev` so precision/__init__.py recognises it as a compose-local
       # host and `backend: auto` is willing to select it.
       JG_PRECISION_KEV_URL: http://kev:8009
+      # kev-latest is the public jaredpalmer checkpoint, which is what the
+      # stock KEV_MODEL_REPO above serves. Serving a different one means
+      # setting BOTH: the repo the server loads, and the name asked for here.
       JG_PRECISION_KEV_MODEL: ${JG_PRECISION_KEV_MODEL:-kev-latest}
     depends_on:
       kev:

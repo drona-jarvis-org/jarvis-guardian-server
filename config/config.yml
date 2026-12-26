@@ -168,16 +168,34 @@ ner_ensemble:
       name: contextual-ner-2
       type: gliner
       enabled: ${JG_CONTEXTUAL_NER_2_ENABLED:-false}
-      hf_repo: ${JG_CONTEXTUAL_NER_2_REPO:-seclore-ai-labs/contextual-ner-seclore-base}
+      hf_repo: ${JG_CONTEXTUAL_NER_2_REPO:-seclore-ai-labs/contextual-ner-seclore-2}
       threshold: ${JG_CONTEXTUAL_NER_2_THRESHOLD:-0.50}
       labels: ${JG_CONTEXTUAL_NER_2_LABELS:-taxonomy}
     - id: contextual_3
       name: contextual-ner-3
       type: gliner
       enabled: ${JG_CONTEXTUAL_NER_3_ENABLED:-false}
-      hf_repo: ${JG_CONTEXTUAL_NER_3_REPO:-seclore-ai-labs/contextual-ner-seclore-vl}
+      hf_repo: ${JG_CONTEXTUAL_NER_3_REPO:-seclore-ai-labs/contextual-ner-seclore-3}
       threshold: ${JG_CONTEXTUAL_NER_3_THRESHOLD:-0.50}
       labels: ${JG_CONTEXTUAL_NER_3_LABELS:-taxonomy}
+    # contextual-ner-seclore-base and -vl are the two that are not numbered
+    # upstream, and they used to have to borrow slots 2 and 3 -- which meant
+    # contextual-ner-seclore-2 and -3 could not be named at all without
+    # overriding a slot that said something else. Five repos, five slots.
+    - id: contextual_base
+      name: contextual-ner-base
+      type: gliner
+      enabled: ${JG_CONTEXTUAL_NER_BASE_ENABLED:-false}
+      hf_repo: ${JG_CONTEXTUAL_NER_BASE_REPO:-seclore-ai-labs/contextual-ner-seclore-base}
+      threshold: ${JG_CONTEXTUAL_NER_BASE_THRESHOLD:-0.50}
+      labels: ${JG_CONTEXTUAL_NER_BASE_LABELS:-taxonomy}
+    - id: contextual_vl
+      name: contextual-ner-vl
+      type: gliner
+      enabled: ${JG_CONTEXTUAL_NER_VL_ENABLED:-false}
+      hf_repo: ${JG_CONTEXTUAL_NER_VL_REPO:-seclore-ai-labs/contextual-ner-seclore-vl}
+      threshold: ${JG_CONTEXTUAL_NER_VL_THRESHOLD:-0.50}
+      labels: ${JG_CONTEXTUAL_NER_VL_LABELS:-taxonomy}
 
 # ── Precision control: WHO adjudicates a candidate the LLM layer didn't see ──
 # Precision control re-examines regex-only / ner-only / regex+ner candidates
@@ -224,12 +242,24 @@ precision:
   #   JG_PRECISION_NLI_REPO=MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli
   # seclore-ai-labs/seclore-nli-1 is that same model's weights, unchanged,
   # republished under the Seclore org; use either, the numbers are the same.
+  #   JG_PRECISION_NLI_REPO=seclore-ai-labs/seclore-nli-1
+  # Either env value may be a PATH ON DISK instead of a repo id, which is how
+  # an unpublished or gated checkpoint is used without publishing it:
+  #   JG_PRECISION_NLI_REPO=/models/nli/deberta-v3-large-mnli-fever-anli-ling-wanli
   nli_repo: "${JG_PRECISION_NLI_REPO:-MoritzLaurer/deberta-v3-base-zeroshot-v2.0}"
   kev_url: "${JG_PRECISION_KEV_URL:-}"
   # kev_seclore_v9 (seclore-ai-labs/seclore-decision-model-1) is the measured
   # checkpoint: a LoRA + pointer head on Qwen/Qwen3.5-4B-Base. The repo is
   # gated; `kev-latest` is the public jaredpalmer checkpoint the kev server
   # serves when you have no access to the Seclore one.
+  # Unlike every slot above, this is NOT a path or a repo this process loads.
+  # kev runs as its own server (docker-compose.kev.yml) and this is the name
+  # that server is serving. To serve a local checkpoint instead of pulling
+  # one, point the SERVER at it and name it here:
+  #   KEV_MODEL_REPO=/models/kev/kev_seclore_v9   # what the kev server loads
+  #   JG_PRECISION_KEV_MODEL=kev_seclore_v9       # what the engine asks for
+  # The directory has to be visible inside the kev container -- see the
+  # `models` volume and KEV_LOCAL_MODELS in docker-compose.kev.yml.
   kev_model: "${JG_PRECISION_KEV_MODEL:-kev_seclore_v9}"
   kev_timeout_s: ${JG_PRECISION_KEV_TIMEOUT:-30}
 

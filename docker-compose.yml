@@ -119,6 +119,14 @@ services:
       # NOT in Postgres: recreate this container without it and every issued
       # app credential is silently invalidated, including the control plane's.
       - appdb:/app/db
+      # Checkpoints that live on this host rather than on the Hub. Every
+      # model slot takes a PATH as readily as a repo id, so with this mounted
+      # you can point one at /local-models/... and nothing is downloaded:
+      #   JG_LOCAL_MODELS=/srv/checkpoints
+      #   JG_PATTERN_NER_1_REPO=/local-models/gliner_pii/model
+      # Defaults to ./config, which always exists and which the engine
+      # already mounts, so the stock stack is unaffected.
+      - ${JG_LOCAL_MODELS:-./config}:/local-models:ro
     depends_on:
       postgres: { condition: service_healthy }
       redis:    { condition: service_healthy }
