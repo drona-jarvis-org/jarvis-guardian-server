@@ -192,3 +192,20 @@ def test_a_clean_document_caches_its_clean_verdict():
     assert hit is not None
     assert hit.types == []
     assert hit.message == "no sensitive data found"
+
+
+def test_the_store_dsn_is_always_absolute(monkeypatch, tmp_path):
+    """A relative cache dir produced sqlite:///data/... which strips to
+    /data -- an absolute path at the filesystem root. In the container that
+    is a permission error and the cache turns itself off silently, which is
+    how it reached a deployment before anyone noticed."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(dedup_cache.settings, "dedup_cache_dir", "data/dedup")
+    resolved = dedup_cache._cache_dir()
+    assert resolved.is_absolute()
+    assert resolved == tmp_path / "data" / "dedup"
+    dsn = f"sqlite://{resolved / 'fingerprints.sqlite3'}"
+    assert dsn.startswith("sqlite:///")       # three slashes, not two
+    assert not dsn.startswith("sqlite:////")  # and not four
+    # the library's own rule: strip "sqlite://", what is left must be the path
+    assert dsn[len("sqlite://"):] == str(resolved / "fingerprints.sqlite3")

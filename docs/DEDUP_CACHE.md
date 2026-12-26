@@ -99,3 +99,18 @@ dedup_cache:
   dir: "${JG_DEDUP_CACHE_DIR:-data/dedup}"
   threshold: ${JG_DEDUP_THRESHOLD:-0.95}
 ```
+
+`dir` is resolved to an absolute path before use. It has to be: the store
+DSN is `"sqlite://" + path`, and jarvis-dedup strips exactly that prefix, so
+a relative `data/dedup` would become `sqlite:///data/dedup/...` and strip
+back to `/data/dedup` — an absolute path at the filesystem root. In a
+container that is a permission error, and the cache would turn itself off
+without anything else looking wrong.
+
+In Docker, point it at the writable volume so the corpus survives a
+container restart — otherwise the cache starts cold every deploy:
+
+```yaml
+environment:
+  JG_DEDUP_CACHE_DIR: /app/db/dedup
+```

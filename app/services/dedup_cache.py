@@ -58,8 +58,25 @@ class CachedVerdict:
     similarity: float
 
 
+def _cache_dir() -> Path:
+    """The cache directory, always absolute.
+
+    A relative path here is a trap rather than a convenience. The store DSN
+    is "sqlite://" + path, and jarvis-dedup strips exactly that prefix --
+    so a relative "data/dedup" becomes sqlite:///data/dedup/..., which
+    strips to /data/dedup: an absolute path at the filesystem root. In the
+    container that is a permission error, and the cache silently turns
+    itself off. Resolving here means the DSN is always the documented
+    sqlite:///abs/path form.
+    """
+    d = Path(settings.dedup_cache_dir).expanduser()
+    if not d.is_absolute():
+        d = Path.cwd() / d
+    return d.resolve()
+
+
 def _side_db() -> Path:
-    p = Path(settings.dedup_cache_dir) / "verdicts.sqlite3"
+    p = _cache_dir() / "verdicts.sqlite3"
     p.parent.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -99,10 +116,13 @@ def _get_deduper():
         return None
 
     try:
-        store = Path(settings.dedup_cache_dir) / "fingerprints.sqlite3"
+        store = _cache_dir() / "fingerprints.sqlite3"
         store.parent.mkdir(parents=True, exist_ok=True)
+        # "sqlite://" + an absolute path: the library strips the two-slash
+        # prefix, so the path's own leading slash is the third slash of the
+        # documented sqlite:///abs/path.db form.
         _deduper = Deduper(
-            store=f"sqlite:///{store}",
+            store=f"sqlite://{store}",
             threshold=settings.dedup_threshold,
             with_text=False,          # never persist extracted text
         )
