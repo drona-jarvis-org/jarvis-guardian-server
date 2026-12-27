@@ -295,7 +295,7 @@
     <!-- Org toggle + stats -->
     <div class="card p-5 mb-5 flex items-center justify-between">
       <div>
-        <div class="text-sm font-semibold text-[#111827]">PII Detection & Anonymisation — Organisation</div>
+        <div class="text-sm font-semibold text-[#111827]">Anonymise / De-anonymise — Organisation</div>
         <div class="text-xs text-[#6b7280] mt-1">
           When ON, every query, attached file, and tool/MCP result is scanned for PII and anonymised
           (contextual, format-preserving) before reaching the model; replies are de-anonymised on the way back.
@@ -372,7 +372,7 @@
           </thead>
           <tbody>
             <template x-if="piiEvents.length === 0">
-              <tr><td colspan="9" class="text-center py-12 text-[#6b7280]">No PII activity yet. Anonymise and de-anonymise requests will appear here.</td></tr>
+              <tr><td colspan="9" class="text-center py-12 text-[#6b7280]">No anonymisation activity yet. Anonymise and de-anonymise requests will appear here.</td></tr>
             </template>
             <template x-for="e in piiEvents" :key="e.id">
               <tr class="border-b border-[#f3f4f6] hover:bg-[#f3f4f6] transition">

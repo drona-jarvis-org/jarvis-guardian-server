@@ -63,7 +63,7 @@ function app() {
     tabs: [
       { id:'overview',  label:'Overview'  },
       { id:'incidents', label:'Incidents' },
-      { id:'pii',       label:'PII'       },
+      { id:'pii',       label:'Anonymise / De-anonymise' },
       { id:'urls',      label:'URLs'      },
       { id:'agents',    label:'Agents'    },
       { id:'machines',  label:'Machines'  },
