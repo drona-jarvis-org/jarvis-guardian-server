@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security scan report — Jarvis Guardian</title>
+<link rel="stylesheet" href="/static/css/entities.css">
+<style>
+  .meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+        gap:14px;margin:18px 0}
+  .meta div{background:var(--panel,#161b22);border:1px solid var(--line,#30363d);
+        border-radius:8px;padding:12px 14px}
+  .meta b{display:block;font-size:11px;text-transform:uppercase;
+        letter-spacing:.06em;opacity:.6;margin-bottom:5px;font-weight:600}
+  .meta span{font-size:13px;word-break:break-all}
+  .cards{display:flex;gap:12px;flex-wrap:wrap;margin:18px 0}
+  .card{flex:1 1 150px;background:var(--panel,#161b22);
+        border:1px solid var(--line,#30363d);border-radius:8px;padding:14px 16px}
+  .card .n{font-size:28px;font-weight:650;line-height:1.1}
+  .card .l{font-size:12px;opacity:.65;margin-top:3px}
+  .card.crit .n{color:#ff6b6b}.card.high .n{color:#ffa94d}
+  .card.med .n{color:#ffd43b}.card.sec .n{color:#ff8787}
+  .sev{display:inline-block;padding:2px 8px;border-radius:999px;
+       font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.04em}
+  .sev.critical{background:#5c1a1a;color:#ffc9c9}
+  .sev.high{background:#5c3a16;color:#ffd8a8}
+  .sev.medium{background:#5c5116;color:#ffec99}
+  .sev.low{background:#2b3a4a;color:#a5d8ff}
+  .kind{font-size:11px;opacity:.6;text-transform:uppercase}
+  table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line,#30363d)}
+  th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;opacity:.6}
+  td.file{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;
+          word-break:break-all;max-width:360px}
+  td.prev{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;opacity:.8}
+  .note{font-size:12px;opacity:.6}
+  .empty{padding:40px;text-align:center;opacity:.6}
+  .filters{display:flex;gap:10px;align-items:center;margin-top:20px;flex-wrap:wrap}
+  .banner{padding:10px 14px;border-radius:8px;margin:14px 0;font-size:13px}
+  .banner.run{background:#1c2f4a;border:1px solid #2c4a74}
+  .banner.fail{background:#4a1c1c;border:1px solid #743030}
+  .banner.safe{background:#15341f;border:1px solid #2a6340}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand"><span class="logo" aria-hidden="true">◆</span>
+    <span>Jarvis&nbsp;Guardian</span></div>
+  <nav class="tabs"><button class="tab is-active">Security scan</button></nav>
+  <div class="auth">
+    <a href="/security-scans" class="btn btn--ghost">All scans</a>
+    <a href="/" class="btn btn--ghost">Dashboard</a>
+  </div>
+</header>
+
+<main style="padding:0 24px 60px">
+  <h1 id="title" style="margin:22px 0 2px;font-size:20px">Security scan</h1>
+  <div id="sub" class="muted" style="font-size:13px"></div>
+
+  <div id="banner"></div>
+  <div class="meta" id="meta"></div>
+  <div class="cards" id="cards"></div>
+
+  <div class="filters">
+    <select id="f-sev"><option value="">All severities</option>
+      <option value="critical">Critical</option><option value="high">High</option>
+      <option value="medium">Medium</option><option value="low">Low</option></select>
+    <select id="f-kind"><option value="">Secrets and data</option>
+      <option value="secret">Secrets only</option><option value="pii">PII</option>
+      <option value="pci">PCI</option><option value="phi">PHI</option></select>
+    <input id="f-q" type="search" placeholder="Filter by file or type…">
+    <span class="spacer"></span><span id="count" class="muted"></span>
+  </div>
+
+  <table id="tbl">
+    <thead><tr><th>Severity</th><th>What</th><th>File</th><th>Line</th>
+      <th>Preview</th><th>Note</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div id="empty" class="empty" hidden></div>
+</main>
+
+<script>
+const SCAN_ID = location.pathname.split("/").filter(Boolean).pop();
+const DEVICE = localStorage.getItem("jg_device_id") || "";
+let ALL = [];
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g,
+  c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+async function load() {
+  const h = DEVICE ? {"X-Device-Id": DEVICE} : {};
+  const r = await fetch(`/api/v1/security-scan/${SCAN_ID}`, {headers: h});
+  if (r.status === 403) return fail("This report belongs to someone else.");
+  if (r.status === 404) return fail("No such scan.");
+  if (!r.ok) return fail("Could not load this report.");
+  const d = await r.json();
+  render(d.scan, d.summary, d.findings);
+  // A running scan keeps updating; stop polling once it is finished.
+  if (d.scan.status === "running") setTimeout(load, 3000);
+}
+
+function fail(msg) {
+  document.getElementById("banner").innerHTML =
+    `<div class="banner fail">${esc(msg)}</div>`;
+}
+
+function render(scan, sum, findings) {
+  ALL = findings;
+  const what = scan.repo_name || scan.project_name || scan.folder_path || "project";
+  document.getElementById("title").textContent = `Security scan — ${what}`;
+  document.getElementById("sub").textContent =
+    `${scan.source === "repo" ? "Repository" : "Agent"} scan · started ${scan.created_at}`
+    + (scan.finished_at ? ` · finished ${scan.finished_at}` : "");
+
+  const b = document.getElementById("banner");
+  if (scan.status === "running")
+    b.innerHTML = `<div class="banner run">Scan in progress — `
+      + `${scan.files_scanned} file(s) so far. This page updates itself.</div>`;
+  else if (scan.status === "failed")
+    b.innerHTML = `<div class="banner fail">Scan failed: ${esc(scan.error || "unknown error")}</div>`;
+  else if (!findings.length)
+    b.innerHTML = `<div class="banner safe">No secrets or sensitive data found `
+      + `in ${scan.files_scanned} file(s).</div>`;
+  else b.innerHTML = "";
+
+  const rows = [
+    ["User", scan.username || "—"], ["Email", scan.email || "—"],
+    ["Device", scan.device_id || "—"], ["Hostname", scan.hostname || "—"],
+    ["Operating system", scan.os || "—"],
+    ["Repository", scan.repo_name || "—"],
+    ["Folder on device", scan.folder_path || "—"],
+    ["Branch", scan.repo_branch || "—"],
+    ["Files scanned", `${scan.files_scanned} of ${scan.files_seen || scan.files_scanned}`],
+    ["Skipped", String(scan.files_skipped)],
+    ["Read", `${(scan.bytes_read/1048576).toFixed(2)} MB`],
+    ["Duration", scan.duration_ms ? `${(scan.duration_ms/1000).toFixed(1)} s` : "—"],
+  ];
+  document.getElementById("meta").innerHTML = rows
+    .map(([k, v]) => `<div><b>${esc(k)}</b><span>${esc(v)}</span></div>`).join("");
+
+  const s = sum.by_severity || {};
+  document.getElementById("cards").innerHTML = `
+    <div class="card"><div class="n">${sum.total||0}</div><div class="l">Findings</div></div>
+    <div class="card sec"><div class="n">${(sum.by_kind||{}).secret||0}</div><div class="l">Secrets</div></div>
+    <div class="card crit"><div class="n">${s.critical||0}</div><div class="l">Critical</div></div>
+    <div class="card high"><div class="n">${s.high||0}</div><div class="l">High</div></div>
+    <div class="card med"><div class="n">${s.medium||0}</div><div class="l">Medium</div></div>
+    <div class="card"><div class="n">${sum.files_with_findings||0}</div><div class="l">Files affected</div></div>`;
+  draw();
+}
+
+function draw() {
+  const sev = document.getElementById("f-sev").value;
+  const kind = document.getElementById("f-kind").value;
+  const q = document.getElementById("f-q").value.toLowerCase();
+  const rows = ALL.filter(f =>
+    (!sev || f.severity === sev) && (!kind || f.kind === kind) &&
+    (!q || (f.file + " " + f.entity_type + " " + f.name).toLowerCase().includes(q)));
+  document.getElementById("count").textContent =
+    `${rows.length} of ${ALL.length} finding(s)`;
+  document.getElementById("rows").innerHTML = rows.map(f => `
+    <tr><td><span class="sev ${esc(f.severity)}">${esc(f.severity)}</span></td>
+      <td>${esc(f.name || f.entity_type)}<div class="kind">${esc(f.kind)}${
+        f.occurrences > 1 ? ` · ${f.occurrences}×` : ""}</div></td>
+      <td class="file">${esc(f.file)}</td><td>${f.line || ""}</td>
+      <td class="prev">${esc(f.preview)}</td>
+      <td class="note">${esc(f.note || "")}</td></tr>`).join("");
+  const e = document.getElementById("empty");
+  e.hidden = rows.length > 0;
+  e.textContent = ALL.length ? "Nothing matches that filter."
+                             : "No findings recorded for this scan.";
+}
+
+for (const id of ["f-sev", "f-kind", "f-q"])
+  document.getElementById(id).addEventListener("input", draw);
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security scans — Jarvis Guardian</title>
+<link rel="stylesheet" href="/static/css/entities.css">
+<style>
+  table{width:100%;border-collapse:collapse;margin-top:16px;font-size:13px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line,#30363d)}
+  th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;opacity:.6}
+  .pillc{display:inline-block;padding:2px 7px;border-radius:999px;
+         font-size:11px;font-weight:650;margin-right:4px}
+  .c-critical{background:#5c1a1a;color:#ffc9c9}
+  .c-high{background:#5c3a16;color:#ffd8a8}
+  .c-medium{background:#5c5116;color:#ffec99}
+  .st{font-size:11px;text-transform:uppercase;letter-spacing:.04em;opacity:.7}
+  .empty{padding:50px;text-align:center;opacity:.6}
+  .panel{background:var(--panel,#161b22);border:1px solid var(--line,#30363d);
+         border-radius:8px;padding:16px 18px;margin:18px 0}
+  .panel h2{margin:0 0 10px;font-size:14px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .row input{flex:1 1 280px}
+  .hint{font-size:12px;opacity:.6;margin-top:8px;line-height:1.5}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand"><span class="logo" aria-hidden="true">◆</span>
+    <span>Jarvis&nbsp;Guardian</span></div>
+  <nav class="tabs"><button class="tab is-active">Security scans</button></nav>
+  <div class="auth"><a href="/" class="btn btn--ghost">Dashboard</a></div>
+</header>
+
+<main style="padding:0 24px 60px">
+  <h1 style="margin:22px 0 2px;font-size:20px">Security scans</h1>
+  <div class="muted" style="font-size:13px">
+    Folder scans sent by the agent, and repositories scanned here.
+  </div>
+
+  <div class="panel">
+    <h2>Scan a repository</h2>
+    <div class="row">
+      <input id="target" type="text"
+             placeholder="https://github.com/org/repo  —  or an org / group to scan every repo in it">
+      <input id="token" type="password" placeholder="Access token (private targets)"
+             style="flex:0 1 260px" autocomplete="off">
+      <button id="go" class="btn">Scan</button>
+    </div>
+    <div class="hint">
+      The token is used for the clone and is never stored. Clones are shallow:
+      history is not scanned, because fetching every revision of every repo
+      turns minutes into hours and a committed secret needs rotating whichever
+      commit holds it.
+    </div>
+    <div id="jobmsg" class="hint"></div>
+  </div>
+
+  <table><thead><tr><th>What</th><th>Source</th><th>Where</th>
+    <th>Findings</th><th>Status</th><th>Started</th></tr></thead>
+    <tbody id="rows"></tbody></table>
+  <div id="empty" class="empty" hidden>No scans yet.</div>
+</main>
+
+<script>
+const DEVICE = localStorage.getItem("jg_device_id") || "";
+const esc = s => String(s ?? "").replace(/[&<>"']/g,
+  c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+async function load() {
+  const h = DEVICE ? {"X-Device-Id": DEVICE} : {};
+  const r = await fetch("/api/v1/security-scan/list", {headers: h});
+  if (!r.ok) return;
+  const {scans} = await r.json();
+  document.getElementById("empty").hidden = scans.length > 0;
+  document.getElementById("rows").innerHTML = scans.map(s => {
+    const c = s.counts || {};
+    const pills = ["critical", "high", "medium"]
+      .filter(k => c[k]).map(k => `<span class="pillc c-${k}">${c[k]} ${k}</span>`)
+      .join("") || '<span class="muted">none</span>';
+    const what = s.repo_name || s.project_name || s.folder_path || s.id;
+    const where = s.source === "repo"
+      ? esc(s.repo_url || "") : esc(s.hostname || s.device_id || "");
+    return `<tr>
+      <td><a href="/security-scan/${esc(s.id)}">${esc(what)}</a></td>
+      <td class="st">${esc(s.source)}</td>
+      <td style="font-size:12px;opacity:.75">${where}</td>
+      <td>${pills}</td>
+      <td class="st">${esc(s.status)}</td>
+      <td style="font-size:12px;opacity:.7">${esc(s.created_at)}</td></tr>`;
+  }).join("");
+}
+
+document.getElementById("go").addEventListener("click", async () => {
+  const target = document.getElementById("target").value.trim();
+  const token = document.getElementById("token").value;
+  const msg = document.getElementById("jobmsg");
+  if (!target) { msg.textContent = "Enter a repository or organisation URL."; return; }
+  msg.textContent = "Starting…";
+  const r = await fetch("/api/v1/security-scan/repo", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({target, token})});
+  if (!r.ok) { msg.textContent = `Could not start: ${r.status}`; return; }
+  const d = await r.json();
+  document.getElementById("token").value = "";
+  msg.innerHTML = `Started. Repositories appear below as they finish — `
+    + `<a href="/security-scan/job/${esc(d.job_id)}">watch the job</a>.`;
+  setTimeout(load, 1500);
+});
+
+load();
+setInterval(load, 8000);
+</script>
+</body>
+</html>

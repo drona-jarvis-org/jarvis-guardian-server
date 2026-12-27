@@ -11,7 +11,7 @@ from control_plane.models.schema_sql import NOW_ISO
 async def get_by_username(username: str) -> dict | None:
     async with connect() as db:
         cur = await db.execute(
-            "SELECT id, username, password_hash, role, is_active, must_change_password "
+            "SELECT id, username, email, password_hash, role, is_active, must_change_password "
             "FROM users WHERE username=?",
             (username.strip().lower(),),
         )
@@ -22,7 +22,7 @@ async def get_by_username(username: str) -> dict | None:
 async def get_by_id(user_id: int) -> dict | None:
     async with connect() as db:
         cur = await db.execute(
-            "SELECT id, username, role, is_active, must_change_password FROM users WHERE id=?",
+            "SELECT id, username, email, role, is_active, must_change_password FROM users WHERE id=?",
             (user_id,),
         )
         row = await cur.fetchone()
@@ -32,7 +32,7 @@ async def get_by_id(user_id: int) -> dict | None:
 async def list_all() -> list[dict]:
     async with connect() as db:
         cur = await db.execute(
-            "SELECT id, username, role, is_active, must_change_password, created_at, last_login "
+            "SELECT id, username, email, role, is_active, must_change_password, created_at, last_login "
             "FROM users ORDER BY created_at DESC"
         )
         return [dict(r) for r in await cur.fetchall()]
@@ -53,6 +53,31 @@ async def create(username: str, password_hash: str, role: str, must_change: bool
         )
         await db.commit()
         return cur.lastrowid
+
+
+async def set_email(user_id: int, email: str) -> None:
+    """Attach an email to an account.
+
+    Reports are addressed three ways -- user id, email, device id -- and
+    this is the one that lets a link be sent to a person rather than to a
+    session. Stored lower-cased; a unique index enforces one account per
+    address, but only for non-empty values.
+    """
+    async with connect() as db:
+        await db.execute("UPDATE users SET email=? WHERE id=?",
+                         (email.strip().lower(), user_id))
+        await db.commit()
+
+
+async def get_by_email(email: str) -> dict | None:
+    if not email.strip():
+        return None
+    async with connect() as db:
+        cur = await db.execute(
+            "SELECT id, username, email, role, is_active FROM users "
+            "WHERE lower(email)=lower(?)", (email.strip(),))
+        row = await cur.fetchone()
+        return dict(row) if row else None
 
 
 async def update(user_id: int, *, role=None, is_active=None, password_hash=None) -> None:
@@ -111,7 +136,7 @@ async def get_session_user(token: str) -> dict | None:
         return None
     async with connect() as db:
         cur = await db.execute(
-            "SELECT u.id, u.username, u.role, u.must_change_password "
+            "SELECT u.id, u.username, u.email, u.role, u.must_change_password "
             "FROM sessions s JOIN users u ON s.user_id=u.id "
             "WHERE s.token=? AND s.expires_at > ? AND u.is_active",
             (token, int(time.time())),

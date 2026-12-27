@@ -23,12 +23,16 @@ async def issue(user_id: int, ttl: int) -> tuple[str, int]:
 
 
 async def validate(key: str) -> dict | None:
-    """Return {user_id, username, role} if the key is valid/active/unexpired."""
+    """Return {user_id, username, email, role} if valid/active/unexpired.
+
+    email is carried because a security-scan report is addressed by it as
+    well as by user id -- see security_scan_service.visible_to.
+    """
     if not key:
         return None
     async with connect() as db:
         cur = await db.execute(
-            "SELECT k.id kid, k.user_id, k.expires_at, u.username, u.role, u.is_active "
+            "SELECT k.id kid, k.user_id, k.expires_at, u.username, u.email, u.role, u.is_active "
             "FROM api_keys k JOIN users u ON k.user_id=u.id "
             "WHERE k.key_hash=? AND NOT k.revoked",
             (hash_api_key(key),),
@@ -38,7 +42,8 @@ async def validate(key: str) -> dict | None:
             return None
         await db.execute("UPDATE api_keys SET last_used=? WHERE id=?", (int(time.time()), row["kid"]))
         await db.commit()
-        return {"user_id": row["user_id"], "username": row["username"], "role": row["role"]}
+        return {"user_id": row["user_id"], "username": row["username"],
+                "email": row["email"] or "", "role": row["role"]}
 
 
 async def history_for_user(user_id: int) -> list[dict]:

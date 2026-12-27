@@ -136,6 +136,34 @@ def create_app() -> FastAPI:
             return RedirectResponse("/login?next=/entities", status_code=302)
         return HTMLResponse(_page("entities.html"))
 
+    @app.get("/security-scans", response_class=HTMLResponse)
+    async def security_scans_page(request: Request):
+        """Every scan addressed to the signed-in person, and the form that
+        starts a repository scan."""
+        if not await current_user(request):
+            return RedirectResponse("/login?next=/security-scans", status_code=302)
+        return HTMLResponse(_page("security_scans.html"))
+
+    @app.get("/security-scan/job/{job_id}", response_class=HTMLResponse)
+    async def security_job_page(request: Request, job_id: str):
+        if not await current_user(request):
+            return RedirectResponse(f"/login?next=/security-scan/job/{job_id}",
+                                    status_code=302)
+        return HTMLResponse(_page("security_job.html"))
+
+    @app.get("/security-scan/{scan_id}", response_class=HTMLResponse)
+    async def security_scan_page(request: Request, scan_id: str):
+        """One scan's report.
+
+        Deliberately NOT session-gated at the page level. The link the agent
+        prints has to open on a machine that has never signed in, and the
+        report's own API call is what enforces access -- by session, by
+        email, or by the device id the agent stored. Gating the HTML as well
+        would redirect that person to a login they do not have, for a report
+        that is theirs.
+        """
+        return HTMLResponse(_page("security_scan.html"))
+
     @app.get("/pii-playground", response_class=HTMLResponse)
     async def pii_playground_page(request: Request):
         """Round-trip test page for PII scan / anonymise / de-anonymise.

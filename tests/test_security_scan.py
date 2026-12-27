@@ -1,0 +1,143 @@
+"""Security scan: what it detects, what it hides, and who may read it."""
+import pytest
+
+from app.pipeline import secret_bank
+from app.services import project_scan
+from control_plane.services import security_scan_service as scans
+
+# Built by concatenation so this file contains no string that is itself
+# credential-shaped -- a test fixture should not trip a secret scanner.
+AWS_ID = "AKIA" + "1234567890ABCDEF"
+GH = "ghp_" + "a1b2c3d4e5" * 3 + "f6g7h8"
+PEM = "-----BEGIN RSA PRIVATE KEY-----"
+
+
+# ── Detection ───────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("text,slug", [
+    (f"aws_key = '{AWS_ID}'", "aws_access_key_id"),
+    (f"token: {GH}", "github_token"),
+    (PEM + "\nMIIEpAIB", "private_key"),
+    ("url = 'postgres://user:hunter2@db.example.com:5432/app'", "basic_auth_url"),
+])
+def test_each_family_is_detected(text, slug):
+    assert slug in {f["type"] for f in secret_bank.scan(text)}
+
+
+def test_the_secret_is_never_in_the_finding():
+    """The whole reason a report can be shared: it carries no credential."""
+    for f in secret_bank.scan(f"aws_key = '{AWS_ID}'\ngh = {GH}"):
+        assert AWS_ID not in f["preview"]
+        assert GH not in f["preview"]
+        assert "*" in f["preview"]
+
+
+def test_placeholders_do_not_fire():
+    """A scanner that cries wolf on every template gets switched off."""
+    noise = "\n".join([
+        'api_key = "your-api-key-here"',
+        'password = "changeme"',
+        'secret = "${VAULT_SECRET}"',
+        'token = "xxxxxxxxxxxxxxxxxxxxx"',
+        'client_secret = "<your-secret>"',
+    ])
+    assert secret_bank.scan(noise) == []
+
+
+def test_low_entropy_assignments_do_not_fire():
+    assert secret_bank.scan('password = "correct horse battery staple"') == []
+
+
+def test_a_high_entropy_credential_assignment_does_fire():
+    val = "Zf3Qp9LmXk2Rt7Yw1Bn5Vc8Hj4Gd6Sa0"
+    hits = secret_bank.scan(f'CLIENT_SECRET = "{val}"')
+    assert hits and hits[0]["kind"] == "secret"
+    assert val not in hits[0]["preview"]
+
+
+def test_findings_carry_a_line_number():
+    hits = secret_bank.scan(f"line one\nline two\ngh = {GH}\n")
+    assert hits[0]["line"] == 3
+
+
+# ── Walking ─────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("rel", [
+    "node_modules/pkg/index.js", ".git/config", "dist/app.min.js",
+    "package-lock.json", "assets/logo.png", "a/b/__pycache__/x.pyc",
+    ".venv/lib/site.py",
+])
+def test_noise_is_skipped_before_it_is_read(rel):
+    assert project_scan.should_skip(rel) is True
+
+
+@pytest.mark.parametrize("rel", [
+    "src/app.py", "README.md", ".env", "config/settings.yaml",
+    "terraform/main.tf", "deploy/values.yml",
+])
+def test_real_files_are_not_skipped(rel):
+    assert project_scan.should_skip(rel) is False
+
+
+def test_a_binary_file_is_not_decoded_as_text(tmp_path):
+    p = tmp_path / "blob.dat"
+    p.write_bytes(b"\x89PNG\x00\x01\x02binary\x00payload")
+    assert project_scan.read_text(p) is None
+
+
+def test_scan_project_finds_the_planted_secret(tmp_path):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "cfg.py").write_text(f'AWS = "{AWS_ID}"\n')
+    (tmp_path / "node_modules").mkdir()
+    (tmp_path / "node_modules" / "evil.js").write_text(f'k = "{GH}"\n')
+
+    findings, prog = project_scan.scan_project(tmp_path)
+    files = {f["file"] for f in findings}
+    assert "src/cfg.py" in str(files)
+    # The dependency tree is skipped, so its token is not reported.
+    assert not any("node_modules" in f for f in files)
+    assert prog.files_scanned >= 1
+
+
+def test_severity_comes_from_the_taxonomy_not_a_new_scale():
+    assert project_scan._severity_for("in_pan") in ("critical", "high", "medium", "low")
+    assert project_scan._severity_for("not_a_real_entity") == "medium"
+
+
+# ── Who may read a report ───────────────────────────────────────────────────
+
+SCAN = {"user_id": 7, "username": "priya", "email": "priya@example.com",
+        "device_id": "dev_abc123"}
+
+
+def test_the_owner_sees_their_report():
+    assert scans.visible_to(SCAN, {"user_id": 7, "username": "priya"})
+
+
+def test_another_user_does_not():
+    assert not scans.visible_to(SCAN, {"user_id": 9, "username": "arjun"})
+
+
+def test_an_admin_sees_everything():
+    assert scans.visible_to(SCAN, {"user_id": 9, "role": "admin"})
+
+
+def test_the_matching_email_sees_it():
+    assert scans.visible_to(SCAN, {"user_id": 9, "email": "PRIYA@example.com"})
+
+
+def test_the_device_that_produced_it_sees_it_without_logging_in():
+    """This is what makes the link the agent prints usable on a machine
+    that has never signed in to the dashboard."""
+    assert scans.visible_to(SCAN, None, device_id="dev_abc123")
+
+
+def test_a_stranger_with_the_link_alone_does_not():
+    assert not scans.visible_to(SCAN, None)
+    assert not scans.visible_to(SCAN, None, device_id="dev_somethingelse")
+
+
+def test_an_empty_device_id_matches_nothing():
+    """A scan with no device id must not become readable by everyone who
+    happens to send no device header."""
+    assert not scans.visible_to({"device_id": "", "user_id": 1}, None, device_id="")

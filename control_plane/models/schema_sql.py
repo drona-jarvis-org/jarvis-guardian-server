@@ -141,6 +141,78 @@ CREATE TABLE IF NOT EXISTS url_events (
     matched     TEXT NOT NULL DEFAULT ''
 );
 
+
+-- ── Security scans ────────────────────────────────────────────────────────
+-- A scan of a project folder (from the agent) or of a repository (run on
+-- the server). One row per scan; findings hang off it.
+--
+-- The report is addressed to a person three ways, because which one is
+-- known depends on how the scan started: user_id when a session or API key
+-- identified them, email so a link can be sent and claimed, and device_id
+-- for an agent run on a machine that has not logged in. Any of the three
+-- is enough to be shown the report -- see security_scan_service.visible_to.
+CREATE TABLE IF NOT EXISTS security_scans (
+    id            TEXT PRIMARY KEY,
+    created_at    TEXT NOT NULL DEFAULT {NOW_ISO},
+    finished_at   TEXT,
+    status        TEXT NOT NULL DEFAULT 'running',  -- running|done|failed
+    source        TEXT NOT NULL,                    -- agent|repo
+    user_id       BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    username      TEXT NOT NULL DEFAULT '',
+    email         TEXT NOT NULL DEFAULT '',
+    device_id     TEXT NOT NULL DEFAULT '',
+    hostname      TEXT NOT NULL DEFAULT '',
+    os            TEXT NOT NULL DEFAULT '',
+    project_name  TEXT NOT NULL DEFAULT '',
+    repo_name     TEXT NOT NULL DEFAULT '',
+    repo_url      TEXT NOT NULL DEFAULT '',
+    repo_branch   TEXT NOT NULL DEFAULT '',
+    folder_path   TEXT NOT NULL DEFAULT '',
+    files_seen    INTEGER NOT NULL DEFAULT 0,
+    files_scanned INTEGER NOT NULL DEFAULT 0,
+    files_skipped INTEGER NOT NULL DEFAULT 0,
+    bytes_read    BIGINT  NOT NULL DEFAULT 0,
+    duration_ms   BIGINT  NOT NULL DEFAULT 0,
+    error         TEXT NOT NULL DEFAULT ''
+);
+
+-- One row per finding. `preview` is masked at the point of detection and
+-- the raw value is never sent here: a findings table holding live keys
+-- would be a second place to steal them from.
+CREATE TABLE IF NOT EXISTS security_findings (
+    id          BIGSERIAL PRIMARY KEY,
+    scan_id     TEXT NOT NULL REFERENCES security_scans(id) ON DELETE CASCADE,
+    file        TEXT NOT NULL,
+    line        INTEGER NOT NULL DEFAULT 0,
+    kind        TEXT NOT NULL DEFAULT 'pii',      -- secret|pii|pci|phi
+    entity_type TEXT NOT NULL,
+    name        TEXT NOT NULL DEFAULT '',
+    severity    TEXT NOT NULL DEFAULT 'medium',
+    preview     TEXT NOT NULL DEFAULT '',
+    occurrences INTEGER NOT NULL DEFAULT 1,
+    note        TEXT NOT NULL DEFAULT ''
+);
+
+-- A repo-scan job may cover a whole org, so each repository gets its own
+-- scan row and this records the batch they belong to.
+CREATE TABLE IF NOT EXISTS security_scan_jobs (
+    id          TEXT PRIMARY KEY,
+    created_at  TEXT NOT NULL DEFAULT {NOW_ISO},
+    status      TEXT NOT NULL DEFAULT 'running',
+    user_id     BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    username    TEXT NOT NULL DEFAULT '',
+    email       TEXT NOT NULL DEFAULT '',
+    target      TEXT NOT NULL DEFAULT '',
+    kind        TEXT NOT NULL DEFAULT 'repo',     -- repo|org
+    total       INTEGER NOT NULL DEFAULT 0,
+    completed   INTEGER NOT NULL DEFAULT 0,
+    error       TEXT NOT NULL DEFAULT ''
+);
+
+ALTER TABLE security_scans ADD COLUMN IF NOT EXISTS job_id TEXT;
+-- Users gained an email so a report can be addressed and claimed by it.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT '';
+
 CREATE INDEX IF NOT EXISTS idx_events_ts     ON events(ts DESC);
 CREATE INDEX IF NOT EXISTS idx_url_events_ts ON url_events(ts DESC);
 CREATE INDEX IF NOT EXISTS idx_pii_req_ts    ON pii_requests(ts DESC);
@@ -151,4 +223,13 @@ CREATE INDEX IF NOT EXISTS idx_events_action ON events(action);
 CREATE INDEX IF NOT EXISTS idx_events_type   ON events(event_type);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_apikeys_user  ON api_keys(user_id);
+CREATE INDEX IF NOT EXISTS idx_secscan_user   ON security_scans(user_id);
+CREATE INDEX IF NOT EXISTS idx_secscan_email  ON security_scans(lower(email));
+CREATE INDEX IF NOT EXISTS idx_secscan_device ON security_scans(device_id);
+CREATE INDEX IF NOT EXISTS idx_secscan_ts     ON security_scans(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_secscan_job    ON security_scans(job_id);
+CREATE INDEX IF NOT EXISTS idx_secfind_scan   ON security_findings(scan_id);
+CREATE INDEX IF NOT EXISTS idx_secfind_sev    ON security_findings(scan_id, severity);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email
+    ON users(lower(email)) WHERE email <> '';
 """
