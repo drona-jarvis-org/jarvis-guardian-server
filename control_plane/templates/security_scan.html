@@ -83,6 +83,16 @@
 
 <script>
 const SCAN_ID = location.pathname.split("/").filter(Boolean).pop();
+// The agent prints its link with ?d=<device id> on it. That parameter is
+// how a report opens on a machine that has never signed in to the
+// dashboard -- the common case the first time someone runs a scan. It is
+// remembered so the link keeps working after the query string is gone,
+// and stripped from the address bar so it is not re-shared by accident.
+const _q = new URLSearchParams(location.search);
+if (_q.get("d")) {
+  localStorage.setItem("jg_device_id", _q.get("d"));
+  history.replaceState({}, "", location.pathname);
+}
 const DEVICE = localStorage.getItem("jg_device_id") || "";
 let ALL = [];
 

@@ -40,6 +40,20 @@
   </div>
 
   <div class="panel">
+    <h2>Your email</h2>
+    <div class="row">
+      <input id="email" type="email" placeholder="you@company.com" autocomplete="email">
+      <button id="save-email" class="btn">Save</button>
+    </div>
+    <div class="hint" id="emailmsg">
+      Reports are addressed by account, by email and by the device that
+      produced them. Setting an address here lets a scan filed against it
+      reach you even when it was started from a machine you have not signed
+      in on.
+    </div>
+  </div>
+
+  <div class="panel">
     <h2>Scan a repository</h2>
     <div class="row">
       <input id="target" type="text"
@@ -64,6 +78,16 @@
 </main>
 
 <script>
+// The agent prints its link with ?d=<device id> on it. That parameter is
+// how a report opens on a machine that has never signed in to the
+// dashboard -- the common case the first time someone runs a scan. It is
+// remembered so the link keeps working after the query string is gone,
+// and stripped from the address bar so it is not re-shared by accident.
+const _q = new URLSearchParams(location.search);
+if (_q.get("d")) {
+  localStorage.setItem("jg_device_id", _q.get("d"));
+  history.replaceState({}, "", location.pathname);
+}
 const DEVICE = localStorage.getItem("jg_device_id") || "";
 const esc = s => String(s ?? "").replace(/[&<>"']/g,
   c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -91,6 +115,19 @@ async function load() {
       <td style="font-size:12px;opacity:.7">${esc(s.created_at)}</td></tr>`;
   }).join("");
 }
+
+document.getElementById("save-email").addEventListener("click", async () => {
+  const email = document.getElementById("email").value.trim();
+  const msg = document.getElementById("emailmsg");
+  const r = await fetch("/api/v1/users/me/email", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({email})});
+  const d = await r.json().catch(() => ({}));
+  msg.textContent = r.ok
+    ? (email ? `Saved. Reports filed against ${email} will appear here.`
+             : "Email cleared.")
+    : (d.detail || `Could not save (${r.status}).`);
+});
 
 document.getElementById("go").addEventListener("click", async () => {
   const target = document.getElementById("target").value.trim();

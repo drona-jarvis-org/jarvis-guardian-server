@@ -1,13 +1,53 @@
-"""User-management + enablement endpoints (admin only)."""
+"""User-management + enablement endpoints (admin only, except /me/email)."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
 
-from control_plane.api.deps import require_admin
+from control_plane.api.deps import current_user, require_admin
 from control_plane.controllers import users_controller
+from control_plane.db.repositories import users_repo
 from control_plane.schemas.users import CreateUserRequest, EnablementRequest, UpdateUserRequest
 
 router = APIRouter(prefix="/users", tags=["users"])
+
+
+class EmailRequest(BaseModel):
+    email: str
+
+
+@router.post("/me/email")
+async def set_my_email(body: EmailRequest, request: Request):
+    """Attach an email to your own account.
+
+    Not admin-only, deliberately: this is how a person becomes reachable
+    by a security-scan report that was filed against their address rather
+    than their session. Without it the email identity in
+    security_scan_service.visible_to can never match anything, because
+    nothing else ever writes the column.
+    """
+    user = await current_user(request)
+    if not user:
+        raise HTTPException(401, "sign in first")
+    email = body.email.strip().lower()
+    if email and ("@" not in email or len(email) < 5):
+        raise HTTPException(400, "that does not look like an email address")
+    other = await users_repo.get_by_email(email) if email else None
+    if other and int(other["id"]) != int(user["id"]):
+        raise HTTPException(409, "another account already uses that address")
+    await users_repo.set_email(int(user["id"]), email)
+    return {"ok": True, "email": email}
+
+
+@router.post("/{user_id}/email")
+async def set_user_email(user_id: int, body: EmailRequest,
+                         admin: dict = Depends(require_admin)):
+    email = body.email.strip().lower()
+    other = await users_repo.get_by_email(email) if email else None
+    if other and int(other["id"]) != user_id:
+        raise HTTPException(409, "another account already uses that address")
+    await users_repo.set_email(user_id, email)
+    return {"ok": True, "email": email}
 
 
 @router.get("")

@@ -141,3 +141,37 @@ def test_an_empty_device_id_matches_nothing():
     """A scan with no device id must not become readable by everyone who
     happens to send no device header."""
     assert not scans.visible_to({"device_id": "", "user_id": 1}, None, device_id="")
+
+
+def test_identical_files_are_scanned_once_but_all_reported(tmp_path):
+    """A licence or CI config committed into many repos should cost one
+    pass through the ensemble, not one per copy -- while still being
+    reported against every path that holds it."""
+    body = f'AWS = "{AWS_ID}"\n' + ("# filler\n" * 20)
+    for name in ("a/cfg.py", "b/cfg.py", "c/cfg.py"):
+        p = tmp_path / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(body)
+
+    calls = {"n": 0}
+    real = project_scan.scan_text
+
+    def counting(rel, text, **kw):
+        calls["n"] += 1
+        return real(rel, text, **kw)
+
+    import unittest.mock as mock
+    with mock.patch.object(project_scan, "scan_text", counting):
+        findings, _ = project_scan.scan_project(tmp_path)
+
+    assert calls["n"] == 1, "identical content was scanned more than once"
+    files = sorted(f["file"] for f in findings)
+    assert len(files) == 3, "every copy should still be reported"
+    assert all(f.endswith("cfg.py") for f in files)
+
+
+def test_files_that_differ_are_never_merged(tmp_path):
+    (tmp_path / "a.py").write_text(f'K = "{AWS_ID}"\n' + "x\n" * 20)
+    (tmp_path / "b.py").write_text('K = "not-a-secret"\n' + "x\n" * 20)
+    findings, _ = project_scan.scan_project(tmp_path)
+    assert {f["file"] for f in findings} == {"a.py"}

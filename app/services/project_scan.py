@@ -26,12 +26,14 @@ which the API never sets for a stored report. See secret_bank.mask.
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import logging
 import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 
 from app.core import entity_taxonomy
 from app.pipeline import secret_bank
@@ -225,16 +227,35 @@ def scan_paths(root: str | Path, paths: list[Path], *, detect_entities=None,
     prog.files_seen += len(paths)
     out: list[dict] = []
 
+    # Byte-identical files are scanned once and the findings copied to
+    # every path that holds them. A vendored licence, a shared CI config
+    # or a template committed into forty repositories costs one pass
+    # through the ensemble instead of forty. The guard is a content hash,
+    # so this can never merge two files that differ.
+    seen: dict[str, list[dict]] = {}
+    seen_lock = Lock()
+
     def one(p: Path) -> list[dict]:
         text = read_text(p)
         if text is None:
             prog.files_skipped += 1
             return []
+        rel = str(p.relative_to(root))
         prog.bytes_read += len(text)
         prog.files_scanned += 1
-        return scan_text(str(p.relative_to(root)), text,
-                         detect_entities=detect_entities,
-                         include_values=include_values)
+
+        digest = hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
+        with seen_lock:
+            cached = seen.get(digest)
+        if cached is not None:
+            # Same content, different path: re-file the findings.
+            return [{**f, "file": rel} for f in cached]
+
+        found = scan_text(rel, text, detect_entities=detect_entities,
+                          include_values=include_values)
+        with seen_lock:
+            seen.setdefault(digest, found)
+        return found
 
     with ThreadPoolExecutor(max_workers=max(1, workers),
                             thread_name_prefix="projscan") as pool:

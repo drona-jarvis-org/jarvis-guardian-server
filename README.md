@@ -43,6 +43,7 @@ Jarvis Guardian sits in that path.
 | MCP data | rows a connector returns — Jira, Drive, a database |
 | File reads | the file itself, before the agent sees it |
 | Uploads and attachments | content attached to a request |
+| **Repositories and folders** | a whole project, scanned on demand for secrets and sensitive data |
 
 **It finds two different things, and treats them differently.**
 
@@ -451,6 +452,82 @@ blocks, with no second detector to keep in step.
 
 ---
 
+## Scanning a project or a repository
+
+Everything above is about data on its way **out**. This is the other half:
+what is already sitting in the code.
+
+```bash
+jarvis-guardian --security-scan             # this folder
+jarvis-guardian --security-scan ~/code/api  # another one
+```
+
+Or from **Security scans** in the dashboard, paste a repository URL — or an
+organisation, group or workspace, to scan every repo under it. GitHub,
+GitLab and Bitbucket are enumerated through their own APIs.
+
+**Secrets are a separate detector.** The 89 trained entities are PII, PCI
+and PHI — none of them is a credential. A code scan that found a developer's
+name but not the AWS key three lines above it would be worse than useless,
+so `secret_bank.py` adds sixteen issuer-anchored patterns (AWS, GitHub,
+GitLab, Slack, Stripe, Google, OpenAI, Anthropic, npm, Twilio, SendGrid,
+private keys, JWTs, webhooks, credentials in URLs) plus one generic rule for
+a high-entropy value assigned to a credential-named field.
+
+That one is deliberately not a model. Credentials have exact shapes, issued
+by the service that mints them, so a regex that knows the shape beats a model
+that is guessing — and costs nothing. The generic rule needs both a
+credential-shaped *name* and real entropy, and skips `changeme`,
+`${VAULT_SECRET}` and `your-api-key-here`, because a scanner that fires on
+every template is one people learn to ignore.
+
+**Severity is the taxonomy's own `risk` column** — critical, high, medium —
+not a second scale invented for reports.
+
+**The report is not a copy of what it found.** It stores the file, the line,
+the entity type, the severity and a masked preview. Never the file contents,
+never the detected value. It exists to be shared, so a findings table full of
+live keys would be one more place to steal them from.
+
+A report is addressed three ways — account, email, and the device that
+produced it — so the link the agent prints opens even on a machine that has
+never signed in to the dashboard. Repo-scan tokens are used for the clone and
+never stored, and never put in the URL, where git would write them into
+`.git/config` and print them in errors.
+
+Speed comes mostly from what is never read: dependency trees, build output,
+binaries and lockfiles are skipped before a file is opened. Byte-identical
+files are scanned once and reported against every path that holds them, which
+on an org scan is most of the shared CI config and licences. See
+[SECURITY_SCAN.md](docs/SECURITY_SCAN.md).
+
+---
+
+## Scanning the same document twice
+
+Large documents dominate scan cost — seven NER models over every chunk — and
+the same contract, policy or export gets submitted again and again. Text of
+1000 characters or more is fingerprinted with
+[jarvis-dedup](https://pypi.org/project/jarvis-dedup/), and a repeat is
+answered from the previous verdict instead of going through the ensemble
+again.
+
+What is kept is a fingerprint and the entity **types**. Never the document,
+never the extracted text, never a detected value. That has an honest cost,
+and it is visible rather than hidden: a cache hit **cannot** serve `mask` or
+`anonymise`, because those rewrite exact spans and the spans are precisely
+what is not kept. Only the reporting endpoints are short-circuited, the
+response carries a `cached` block saying the values were withheld, and
+`?no_cache=1` forces a real scan.
+
+Only `identical` and `same-content` answer from cache. A near-duplicate is a
+*different* document — the usual difference between two copies of a form is
+the person named on it, so answering a near-miss would report the wrong
+person's data as found and the right person's as absent. See
+[DEDUP_CACHE.md](docs/DEDUP_CACHE.md).
+
+---
+
 ## Editing what it looks for
 
 <p align="center">
@@ -518,6 +595,8 @@ Full detail, including what fails open and what fails closed:
 | [BENCHMARK.md](docs/BENCHMARK.md) | Measured precision/recall/F1, per entity |
 | [ANONYMISATION.md](docs/ANONYMISATION.md) | Surrogate banks, the three strategies, reversibility |
 | [MODELS.md](docs/MODELS.md) | Every model, with Hugging Face links, sizes, CPU/GPU |
+| [SECURITY_SCAN.md](docs/SECURITY_SCAN.md) | Scanning a project or a whole org, and who can read a report |
+| [DEDUP_CACHE.md](docs/DEDUP_CACHE.md) | Answering a repeat scan from its previous verdict |
 | [COMPLIANCE.md](docs/COMPLIANCE.md) | Regulation mapping, and its limits |
 | [DEPLOYMENT.md](docs/DEPLOYMENT.md) | Docker, GPU, air-gapped, scaling, troubleshooting |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to add an entity or a jurisdiction |

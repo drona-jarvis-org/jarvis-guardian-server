@@ -4,6 +4,51 @@ All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Project and repository scanning.** `jarvis-guardian --security-scan
+  [FOLDER]` walks a project, streams it to the server and publishes a
+  report; the dashboard's **Security scans** page takes a repository URL,
+  or an organisation, group or workspace, and scans every repo under it.
+  Reports carry the user, email, device id, hostname, OS, repository,
+  branch and folder path, and are filterable by severity and kind. Exits
+  non-zero when a credential is found, so CI can gate on it.
+- **A secrets detector.** The 89 trained entities are PII, PCI and PHI —
+  none is a credential, which is why the engine reports `degraded` for the
+  `secret` category. `app/pipeline/secret_bank.py` adds sixteen
+  issuer-anchored patterns plus one generic high-entropy rule that requires
+  a credential-shaped name and skips placeholders. Severity comes from the
+  taxonomy's own `risk` column rather than a new scale.
+- **Duplicate-scan cache.** Text of 1000 characters or more is
+  fingerprinted with [jarvis-dedup](https://pypi.org/project/jarvis-dedup/)
+  ≥ 0.4.0 and a repeat is answered from the previous verdict. Fingerprints
+  and entity *types* only — so a hit cannot serve `mask` or `anonymise`,
+  which need the spans, and `?no_cache=1` forces a real scan. Off with one
+  log line if the library is absent or too old.
+- **The ensemble's vote.** A detection found only by the NER layer is kept
+  on one of three rules — one model above 90% with the adjudicator
+  agreeing, two above 80% with the adjudicator agreeing, or three above 80%
+  regardless — gated on the entity's published F1. See `docs/MODELS.md`.
+- **`users.email`**, settable at `POST /api/v1/users/me/email`, so a scan
+  report can be addressed to a person rather than only to a session.
+
+### Fixed
+
+- **Label routing.** Every NER slot shipped `labels: taxonomy`, so all eight
+  adapters were asked for all 89 entity names — including the pattern-only
+  checkpoint, which was consequently emitting contextual entities it was
+  never trained on. Slots now default to their own group, 31 pattern and 58
+  contextual, matching the published grouping exactly.
+- **The agent's `--configure` prompt** suggested port 7534, which nothing
+  has ever listened on. It now names 8610, the port the control plane
+  actually publishes.
+- **Repeated review dialogs on MCP reads.** One logical read is a chain of
+  calls — list, search, open, page — and every one fired a prompt. Calls
+  with no substantive content, and content already reviewed this session,
+  are now skipped. Directory listings are still reviewed.
+
 ## [2.5.0] — 2026-12-24
 
 Measurement. Every precision backend and the Seclore NER checkpoints were
