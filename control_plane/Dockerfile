@@ -47,6 +47,11 @@ ENV PATH="/opt/venv/bin:$PATH" \
 WORKDIR /srv
 # Only the package. The engine's source, its config and the model cache have
 # no business in an image that must never grow a model dependency.
+# The stdlib-only file-scanning primitives, shared with the engine image.
+# Without this the control plane imports scanning.* and crash-loops on
+# ModuleNotFoundError -- which is exactly how it failed the first time the
+# project-scan feature was deployed.
+COPY scanning /srv/scanning
 COPY control_plane /srv/control_plane
 
 # Non-root. This process holds session cookies, api-key hashes and the

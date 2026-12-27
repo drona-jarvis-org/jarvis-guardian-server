@@ -1,9 +1,9 @@
 """Security scan: what it detects, what it hides, and who may read it."""
 import pytest
 
-from app.pipeline import secret_bank
 from app.services import project_scan
 from control_plane.services import security_scan_service as scans
+from scanning import secret_bank
 
 # Built by concatenation so this file contains no string that is itself
 # credential-shaped -- a test fixture should not trip a secret scanner.
@@ -153,15 +153,19 @@ def test_identical_files_are_scanned_once_but_all_reported(tmp_path):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(body)
 
+    # Patch where the work happens: scan_project delegates to the shared
+    # walker, so patching the engine-side re-export would miss it.
+    from scanning import walk
+
     calls = {"n": 0}
-    real = project_scan.scan_text
+    real = walk.scan_text
 
     def counting(rel, text, **kw):
         calls["n"] += 1
         return real(rel, text, **kw)
 
     import unittest.mock as mock
-    with mock.patch.object(project_scan, "scan_text", counting):
+    with mock.patch.object(walk, "scan_text", counting):
         findings, _ = project_scan.scan_project(tmp_path)
 
     assert calls["n"] == 1, "identical content was scanned more than once"
@@ -175,3 +179,53 @@ def test_files_that_differ_are_never_merged(tmp_path):
     (tmp_path / "b.py").write_text('K = "not-a-secret"\n' + "x\n" * 20)
     findings, _ = project_scan.scan_project(tmp_path)
     assert {f["file"] for f in findings} == {"a.py"}
+
+
+# ── Tier separation ─────────────────────────────────────────────────────────
+
+def test_the_control_plane_never_imports_the_engine_package():
+    """The control plane is a separate image with no model stack and no
+    `app` package. Importing app.* there passes every test in a dev venv,
+    where both are on the path, and crash-loops the container.
+
+    This is a regression test for a real outage: the project-scan feature
+    shipped with `from app.services import project_scan` inside
+    security_scan_service, and the control plane container restarted in a
+    loop with ModuleNotFoundError: No module named 'app'.
+    """
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parent.parent / "control_plane"
+    offenders = []
+    pattern = re.compile(r"^\s*(?:from\s+app[\s.]|import\s+app\b)", re.M)
+    for py in root.rglob("*.py"):
+        if "__pycache__" in str(py):
+            continue
+        for m in pattern.finditer(py.read_text(encoding="utf-8", errors="replace")):
+            line = py.read_text(errors="replace")[:m.start()].count("\n") + 1
+            offenders.append(f"{py.relative_to(root.parent)}:{line}")
+    assert not offenders, (
+        "control_plane must not import the engine package `app`: "
+        + ", ".join(offenders))
+
+
+def test_the_shared_package_does_not_import_either_tier():
+    """scanning/ is copied into both images, so it can depend on neither."""
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parent.parent / "scanning"
+    bad = re.compile(r"^\s*(?:from|import)\s+(app|control_plane)\b", re.M)
+    offenders = [str(py.name) for py in root.rglob("*.py")
+                 if "__pycache__" not in str(py)
+                 and bad.search(py.read_text(encoding="utf-8", errors="replace"))]
+    assert not offenders, f"scanning/ must stay tier-neutral: {offenders}"
+
+
+def test_the_control_plane_image_carries_the_shared_package():
+    """A COPY that is missing turns into a crash loop, not a build error."""
+    import pathlib
+    df = (pathlib.Path(__file__).resolve().parent.parent
+          / "control_plane" / "Dockerfile").read_text()
+    assert "COPY scanning" in df

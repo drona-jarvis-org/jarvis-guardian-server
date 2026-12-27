@@ -20,7 +20,7 @@ from control_plane.api.deps import (
     require_api_key_or_session,
 )
 from control_plane.db.repositories import secscan_repo
-from control_plane.services import repo_scan_service
+from control_plane.services import repo_scan_service, scan_support
 from control_plane.services import security_scan_service as scans
 
 router = APIRouter(prefix="/security-scan", tags=["security-scan"])
@@ -66,17 +66,16 @@ class RepoScan(BaseModel):
 # ── Detection hook ──────────────────────────────────────────────────────────
 
 def _detector():
-    """The entity detector, or None if the engine is not reachable.
+    """The entity detector: an HTTP call to the engine.
 
-    A scan that cannot reach the engine still reports secrets -- those are
-    pure regex and need nothing. Returning None here degrades the scan
-    rather than failing it.
+    Not an import of the engine's pipeline. The control plane is a
+    separate image with no model stack -- importing `app.*` here is what
+    crash-looped the container the first time this shipped.
+
+    A scan that cannot reach the engine still reports secrets: those are
+    pure regex and need nothing, so the scan degrades rather than fails.
     """
-    try:
-        from app.services import detection_service
-        return detection_service.detect_entities
-    except Exception:
-        return None
+    return scan_support.detect_entities
 
 
 # ── Agent-driven scans ──────────────────────────────────────────────────────

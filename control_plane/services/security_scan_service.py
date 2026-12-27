@@ -24,8 +24,9 @@ import logging
 import time
 import uuid
 
-from app.services import project_scan
 from control_plane.db.repositories import secscan_repo
+from control_plane.services import scan_support
+from scanning import walk
 
 log = logging.getLogger("jarvis.control_plane")
 
@@ -72,7 +73,7 @@ async def ingest_batch(scan_id: str, files: list[dict], *,
 
     from concurrent.futures import ThreadPoolExecutor
 
-    n = workers or project_scan.DEFAULT_WORKERS
+    n = workers or walk.DEFAULT_WORKERS
     findings: list[dict] = []
     scanned = skipped = 0
 
@@ -81,8 +82,9 @@ async def ingest_batch(scan_id: str, files: list[dict], *,
         content = f.get("content") or ""
         if not path or not content:
             return []
-        return project_scan.scan_text(path, content,
-                                      detect_entities=detect_entities)
+        return walk.scan_text(path, content,
+                              detect_entities=detect_entities,
+                              classify=scan_support.classify)
 
     with ThreadPoolExecutor(max_workers=max(1, n),
                             thread_name_prefix="secscan") as pool:
@@ -169,8 +171,9 @@ async def scan_local_folder(path: str, *, scan_id: str,
     its files are on the developer's machine, not the server's.
     """
     t0 = time.time()
-    findings, prog = project_scan.scan_project(
-        path, detect_entities=detect_entities)
+    findings, prog = walk.scan_project(
+        path, detect_entities=detect_entities,
+        classify=scan_support.classify)
     await secscan_repo.add_findings(scan_id, findings)
     await secscan_repo.finish_scan(
         scan_id, status="done", files_seen=prog.files_seen,
