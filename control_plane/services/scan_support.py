@@ -92,6 +92,17 @@ def detect_entities(text: str) -> list[dict]:
     except Exception as exc:
         log.warning("engine scan failed during project scan: %s", exc)
         raise DetectionUnavailable(str(exc)) from exc
+
+    # The client reports a refused or failed call as {"ok": false, "error":
+    # ...} rather than by raising, and a failed call has no "entities" key --
+    # so reading entities off it yields [], which is indistinguishable from
+    # a clean file. That is not theoretical: the engine answered 401 on
+    # stale service credentials for every file in a scan, and the report
+    # said "No secrets or sensitive data found". A refusal is not a verdict.
+    if res.get("ok") is False or res.get("error"):
+        err = str(res.get("error") or "engine refused the scan")
+        log.warning("engine refused a project scan: %s", err)
+        raise DetectionUnavailable(err)
     out: list[dict] = []
     for e in res.get("entities") or []:
         etype = e.get("entity_type") or e.get("type")

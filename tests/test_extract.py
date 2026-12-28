@@ -395,3 +395,36 @@ def test_a_folder_walk_does_not_count_unexaminable_files_as_scanned(tmp_path):
     assert prog.files_scanned == 0
     assert prog.files_skipped == 1
     assert any("not scanned" in e for e in prog.errors)
+
+
+def test_a_refused_engine_call_is_not_a_clean_verdict(monkeypatch):
+    """The client reports a refusal as an envelope, not an exception, and a
+    refused call has no "entities" key. Reading entities off it gives [],
+    which is the same answer as "nothing in this file".
+
+    This is what actually happened: the engine answered 401 on stale
+    service credentials for every file, and the scan reported clean.
+    """
+    import pytest
+
+    from control_plane.services import scan_support
+
+    refusal = {"ok": False, "error": "detection engine HTTP 401: invalid credentials"}
+    monkeypatch.setattr(scan_support.guard_client, "sensitivity_scan",
+                        lambda _t: refusal)
+    with pytest.raises(scan_support.DetectionUnavailable, match="401"):
+        scan_support.detect_entities("Ravi Menon, PAN ABCDE1234F")
+
+
+def test_a_genuinely_empty_result_is_still_a_clean_file():
+    """The opposite mistake would be just as bad: an engine that answers
+    properly and finds nothing must not be reported as a failure."""
+    from control_plane.services import scan_support
+
+    import types
+    fake = types.SimpleNamespace(sensitivity_scan=lambda _t: {"ok": True, "entities": []})
+    scan_support.guard_client, real = fake, scan_support.guard_client
+    try:
+        assert scan_support.detect_entities("nothing of interest here") == []
+    finally:
+        scan_support.guard_client = real
