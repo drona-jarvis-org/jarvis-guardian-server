@@ -419,9 +419,9 @@ def test_a_refused_engine_call_is_not_a_clean_verdict(monkeypatch):
 def test_a_genuinely_empty_result_is_still_a_clean_file():
     """The opposite mistake would be just as bad: an engine that answers
     properly and finds nothing must not be reported as a failure."""
-    from control_plane.services import scan_support
-
     import types
+
+    from control_plane.services import scan_support
     fake = types.SimpleNamespace(sensitivity_scan=lambda _t: {"ok": True, "entities": []})
     scan_support.guard_client, real = fake, scan_support.guard_client
     try:
