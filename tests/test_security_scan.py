@@ -274,9 +274,15 @@ def test_the_panel_comes_back_when_the_flag_is_on():
 
 def test_the_handler_tolerates_the_missing_button():
     """The click handler is registered optionally, so the page's own script
-    does not die before it reaches `load()`."""
-    html = _render("security_scans.html", repo_scan=True)
-    assert 'getElementById("go")?.addEventListener' in html
+    does not die before it reaches `load()`.
+
+    Read from the script file rather than the page: the code moved out of
+    the template when the CSP turned out to forbid inline scripts."""
+    import pathlib
+
+    js = (pathlib.Path(__file__).resolve().parent.parent / "control_plane"
+          / "static" / "js" / "security_scans.js").read_text()
+    assert 'getElementById("go")?.addEventListener' in js
 
 
 # ── Starting a scan ─────────────────────────────────────────────────────────
@@ -328,3 +334,41 @@ def test_an_anonymous_agent_keeps_the_name_it_claimed(monkeypatch):
     assert seen["username"] == "priya"
     assert seen["email"] == "p@example.com"
     assert seen["user_id"] is None
+
+
+# ── The CSP forbids inline scripts ──────────────────────────────────────────
+
+def test_no_template_carries_an_inline_script():
+    """Regression, and a bad one: the scan pages shipped with inline
+    <script> blocks, which the control plane's own
+    `script-src 'self' 'unsafe-eval'` refuses. Every one of those pages
+    rendered as an empty shell in deployment -- correct markup, correct
+    API, no JavaScript -- and nothing failed loudly enough to notice.
+    Tests passed because they render templates, not run them.
+    """
+    import pathlib
+    import re
+
+    tpl_dir = (pathlib.Path(__file__).resolve().parent.parent
+               / "control_plane" / "templates")
+    inline = re.compile(r"<script(?![^>]*\bsrc=)[^>]*>\s*\S")
+    offenders = [p.name for p in tpl_dir.glob("*.html")
+                 if inline.search(p.read_text(encoding="utf-8"))]
+    assert not offenders, (
+        f"inline <script> is blocked by the CSP: {offenders}. "
+        "Move the code to control_plane/static/js/ and load it with src=.")
+
+
+def test_every_page_script_the_templates_ask_for_exists():
+    """A src= that 404s fails just as silently as an inline block."""
+    import pathlib
+    import re
+
+    base = pathlib.Path(__file__).resolve().parent.parent / "control_plane"
+    missing = []
+    for tpl in (base / "templates").glob("*.html"):
+        for src in re.findall(r'<script[^>]*\bsrc="(/static/[^"]+)"',
+                              tpl.read_text(encoding="utf-8")):
+            if not (base / src.removeprefix("/static/").join(("static/", ""))).exists():
+                missing.append((tpl.name, src))
+    assert not missing, f"templates reference scripts that are not there: {missing}"
