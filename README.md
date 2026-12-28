@@ -465,6 +465,28 @@ jarvis-guardian --security-scan ~/code/api  # another one
 The report lands under **Security scans** in the dashboard, and the agent
 prints its link.
 
+![A scan report, folder by folder](docs/screenshots/25-scan-folder-tree.png)
+
+**It reads documents, not only code.** An Office file is a zip, a PDF is a
+binary container and a scanned invoice is a picture of words — none survive a
+UTF-8 decode, so before this a folder of contracts scanned *clean*, which is
+the worst possible answer. Apache Tika reads `.docx`, `.xlsx`, `.pptx`,
+`.pdf`, OpenDocument, iWork, mail and images, with OCR for the ones that are
+pictures.
+
+Tika is Java, so it runs as its own container and the agent uploads the
+bytes: **for these formats the document itself leaves the machine**, where a
+source scan only ever sent text the agent had already decoded. Set
+`JG_CP_TIKA_URL=` empty and documents are reported as skipped rather than
+scanned.
+
+**The report is a folder tree.** A flat table says what was found; a tree
+says which part of the project has the problem. Every folder carries its
+subtree's numbers, and each file records whether it was read directly,
+extracted, OCR'd — or could not be read at all. That last one is not a
+footnote: a folder reporting zero findings because four PDFs failed to
+extract is not a clean folder.
+
 **Secrets are a separate detector.** The 89 trained entities are PII, PCI
 and PHI — none of them is a credential. A code scan that found a developer's
 name but not the AWS key three lines above it would be worse than useless,
@@ -480,8 +502,8 @@ credential-shaped *name* and real entropy, and skips `changeme`,
 `${VAULT_SECRET}` and `your-api-key-here`, because a scanner that fires on
 every template is one people learn to ignore.
 
-**Severity is the taxonomy's own `risk` column** — critical, high, medium —
-not a second scale invented for reports.
+**Severity starts at the taxonomy's own `risk` column** — critical, high,
+medium — and a label overrides it when one claims the finding.
 
 **The report is not a copy of what it found.** It stores the file, the line,
 the entity type, the severity and a masked preview. Never the file contents,
@@ -496,6 +518,30 @@ Speed comes mostly from what is never read: dependency trees, build output,
 binaries and lockfiles are skipped before a file is opened. Byte-identical
 files are scanned once and reported against every path that holds them. See
 [SECURITY_SCAN.md](docs/SECURITY_SCAN.md).
+
+---
+
+## Saying what *you* call sensitive
+
+The taxonomy ships `pii`, `pci` and `phi`. Your organisation has its own
+words — "Customer identity", "Trading data" — and those are the words a
+report should be written in.
+
+**Labels** are that vocabulary. A label groups entity types under a name,
+carries a colour and a severity, and grades every scan report. PII, PCI, PHI
+and Secrets are labels too, seeded from the taxonomy on first boot so the
+page means something before anyone configures anything; add your own at
+**Labels → New label**.
+
+![Sensitivity labels](docs/screenshots/27-labels.png)
+
+A label's severity overrides the taxonomy's default, and a file counts as
+**sensitive** when a label that counts claims something in it — that is the
+number the folder tree reports at every level.
+
+A finding no label claims is shown as **unlabelled**, not quietly filed under
+PII. An unlabelled finding is a gap in the configuration; guessing would hide
+it behind a plausible answer. See [LABELS.md](docs/LABELS.md).
 
 ---
 
@@ -591,7 +637,8 @@ Full detail, including what fails open and what fails closed:
 | [BENCHMARK.md](docs/BENCHMARK.md) | Measured precision/recall/F1, per entity |
 | [ANONYMISATION.md](docs/ANONYMISATION.md) | Surrogate banks, the three strategies, reversibility |
 | [MODELS.md](docs/MODELS.md) | Every model, with Hugging Face links, sizes, CPU/GPU |
-| [SECURITY_SCAN.md](docs/SECURITY_SCAN.md) | Scanning a project, and who can read a report |
+| [SECURITY_SCAN.md](docs/SECURITY_SCAN.md) | Scanning a project, reading documents, and who can read a report |
+| [LABELS.md](docs/LABELS.md) | Sensitivity labels: what this organisation calls sensitive |
 | [DEDUP_CACHE.md](docs/DEDUP_CACHE.md) | Answering a repeat scan from its previous verdict |
 | [COMPLIANCE.md](docs/COMPLIANCE.md) | Regulation mapping, and its limits |
 | [DEPLOYMENT.md](docs/DEPLOYMENT.md) | Docker, GPU, air-gapped, scaling, troubleshooting |

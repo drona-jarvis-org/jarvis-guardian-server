@@ -9,12 +9,35 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - **Project scanning.** `jarvis-guardian --security-scan [FOLDER]` walks a
-  project, streams it to the server and publishes a report under **Security
+  project, sends it to the server and publishes a report under **Security
   scans**. Reports carry the user, email, device id, hostname, OS,
   repository, branch and folder path, and are filterable by severity and
   kind. Exits non-zero when a credential is found, so CI can gate on it.
   Server-side repository and org scanning is in the tree but ships off,
   behind `JG_CP_REPO_SCAN_ENABLED`.
+- **Documents are read, not skipped.** Office files, PDFs, images and mail
+  go through Apache Tika in its own container, with OCR for the ones that
+  are pictures. Before this a folder of contracts scanned *clean*, because
+  none of it survived a UTF-8 decode. Tika is Java and cannot be embedded in
+  a pip-installed agent, so the agent uploads the bytes — for these formats
+  the document itself leaves the machine, which a source scan never did.
+  `JG_CP_TIKA_URL=` empty switches extraction off and documents are then
+  reported as skipped rather than scanned.
+- **Reports are a folder tree.** Each folder carries its own files and
+  everything beneath it: sensitive files out of total, severity counts and
+  the labels present, down to the file and its findings. The scan now
+  records every file it looked at, not only the ones that held something, so
+  "nothing in this folder" can be told apart from "nothing in this folder
+  could be read".
+- **Sensitivity labels.** What this organisation calls sensitive. PII, PCI,
+  PHI and Secrets are seeded as labels from the taxonomy's `category`
+  column; admins can add their own at `/labels` and map entity types onto
+  them. A label's severity overrides the taxonomy's, and a file counts as
+  sensitive when a label that counts claims something in it. A finding no
+  label claims is shown as **unlabelled** rather than guessed at.
+- **One design system for the portal.** The scan pages carried their own
+  dark theme while the dashboard had a light one, so moving between them
+  felt like moving between two products.
 - **A secrets detector.** The 89 trained entities are PII, PCI and PHI —
   none is a credential, which is why the engine reports `degraded` for the
   `secret` category. `scanning/secret_bank.py` adds sixteen
@@ -35,6 +58,23 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   report can be addressed to a person rather than only to a session.
 
 ### Fixed
+
+- **A signed-in agent could never start a scan.** `username` was popped from
+  `**meta` inside an `or`, so the pop was short-circuited exactly when the
+  caller *was* identified and `create_scan` received the argument twice.
+  Every scan from a signed-in agent died on the first call.
+- **Extracted documents were read and then thrown away.** Entity detection
+  only ran on `PROSE_SUFFIXES`, and `.docx` is not one — so Tika extracted a
+  contract, handed it over, and the gate dropped it. The report showed the
+  document as extracted with zero findings.
+- **The scan pages' JavaScript was blocked by our own CSP.** They shipped
+  their code in inline `<script>` blocks against a `script-src 'self'
+  'unsafe-eval'` policy, so the browser refused to run any of it and the
+  pages rendered as empty shells. The code moved to `static/js/`, and two
+  tests now guard it.
+- **The table header sat on the first row.** `.card.flush` sets
+  `overflow: hidden`, which makes the card itself the scrollport for a
+  sticky child.
 
 - **Label routing.** Every NER slot shipped `labels: taxonomy`, so all eight
   adapters were asked for all 89 entity names — including the pattern-only

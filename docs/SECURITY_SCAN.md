@@ -3,8 +3,13 @@
 A point-in-time audit of a codebase: every file read, every credential and
 every piece of sensitive data flagged, with a shareable report.
 
-The agent reads the files on the developer's machine and streams them to
-the server, which scans them and keeps the report.
+The agent reads the files on the developer's machine and sends them to the
+server, which scans them and keeps the report.
+
+Source files, Office documents, PDFs, images and mail are all read. A folder
+of contracts is as much in scope as a folder of Python.
+
+![A scan report, folder by folder](screenshots/25-scan-folder-tree.png)
 
 ## The agent command
 
@@ -21,6 +26,90 @@ is not a build failure.
 The report is filed under the things you need to find it again later: the
 username, the email, the device id, the hostname, the OS, the repository and
 branch, and the absolute folder path on that machine.
+
+## Reading documents
+
+An Office file is a zip. A PDF is a binary container. A scanned invoice is a
+picture of words. None of them survive a UTF-8 decode, so before extraction
+existed a folder of contracts scanned **clean** — which is the worst possible
+answer, because it is reassuring and wrong.
+
+**Apache Tika** reads them, in its own container.
+
+| | |
+|---|---|
+| Office | `.docx .doc .xlsx .xls .pptx .ppt .odt .ods .odp .rtf .pages .numbers .key` |
+| Documents | `.pdf` |
+| Images | `.png .jpg .jpeg .tif .tiff .bmp .gif .webp` |
+| Mail | `.eml .msg` |
+
+### Where it runs, and what that costs you
+
+Tika is Java. It cannot be embedded in a pip-installed agent — there is no
+pure-Python Tika, and shipping a JRE inside a CLI is not a reasonable thing
+to ask of anyone. So extraction runs **on the server**, and the agent uploads
+the document's bytes.
+
+State that plainly, because it is a real change in posture: **for these
+formats the document itself leaves the machine.** A source scan only ever
+sent text the agent had already decoded. If that trade is wrong for you, set
+`JG_CP_TIKA_URL=` empty — documents are then reported as *skipped*, never as
+scanned.
+
+Tika has **no published port**. It will parse anything anyone sends it, which
+makes an exposed Tika a remote file-parsing service for the whole internet;
+it is reachable only from inside the compose network.
+
+### OCR
+
+Images always go through OCR — a picture has no text layer to find.
+
+PDFs are asked for their embedded text **first**, and only re-read with OCR
+when that comes back empty. Tika's own guidance is that any strategy other
+than `no_ocr` is dramatically slower, and most PDFs in a repository are born
+digital. A scanned contract still gets read; a 300-page generated report does
+not pay for OCR it does not need.
+
+| `JG_CP_TIKA_OCR` | behaviour |
+|---|---|
+| `auto` *(default)* | images always; PDFs only when the text layer is empty |
+| `always` | OCR every PDF as well. Slow, highest recall |
+| `off` | embedded text only; images skipped |
+
+The `-full` Tika image is required, not a preference: the slim image has no
+Tesseract, so every scanned PDF and every screenshot comes back empty with no
+error to explain it.
+
+### Limits
+
+Documents are capped at 25 MB each and travel in their own batches — a source
+file is kilobytes, a scanned PDF is megabytes, and mixing them means either
+tiny text batches or document batches the server rejects. Base64 adds a third
+again on the wire, which the server's separate document budget accounts for.
+
+## Reading the report
+
+A flat findings table answers *what was found*. It does not answer the
+question people actually open a report with: **which parts of this tree do I
+have a problem in.**
+
+Every folder carries its own files and everything beneath it — a root showing
+zero while its children show forty is the kind of number that teaches people
+to distrust a dashboard. Open a folder, open a file, see what is in it.
+
+Each file also records how its text was obtained, so the report can tell
+three different things apart:
+
+- **scanned and clean** — read, nothing found
+- **extracted** — Tika read it out of a document (🔍 marks OCR)
+- **unreadable** — it could not be read at all
+
+That last one matters more than it looks. A folder reporting zero findings
+because four PDFs failed to extract is not a clean folder, and a scan cannot
+clear a file it never saw. The report says so, in the tree and in a banner.
+
+Findings are graded by [sensitivity labels](LABELS.md); a finding no label
+claims is shown as **unlabelled** rather than guessed at.
 
 ## Server-side repository scanning — off
 
@@ -57,11 +146,13 @@ placeholders (`changeme`, `${VAULT}`, `your-key-here`). A scanner that fires
 on every template is one people learn to ignore.
 
 **Sensitive data** — the full 89-entity pipeline: regex, validators, the NER
-ensemble, and precision control. Only on files that plausibly carry prose;
-running seven models over a lockfile is how a scan comes to take an hour.
+ensemble, and precision control. On files that plausibly carry prose, and on
+anything Tika extracted; running seven models over a lockfile is how a scan
+comes to take an hour.
 
-**Severity** comes from the taxonomy's own `risk` column — critical, high,
-medium. Not a second scale invented here.
+**Severity** starts from the taxonomy's own `risk` column — critical, high,
+medium — and a [label](LABELS.md) overrides it when one claims the finding.
+The taxonomy ships a default; a label is a decision somebody here made.
 
 ## What is stored, and what is not
 
@@ -95,7 +186,11 @@ already fingerprint, and they follow a disk image onto another machine.
 
 - Skip rules apply **before** a file is opened — dependencies, build output,
   binaries, lockfiles. The single biggest speedup available, for one `fnmatch`.
-- Secrets run on every text file; entity detection only on prose-ish suffixes.
+- Secrets run on every text file; entity detection only on prose-ish
+  suffixes — **or on anything Tika extracted**, where the suffix says nothing
+  about the content. (`.docx` is not a prose suffix. It took an end-to-end
+  run to notice that documents were being extracted and then dropped by that
+  gate.)
 - Files are scanned in a thread pool. Threads, not processes: inference and
   I/O both release the GIL, and one shared copy of the models is the
   difference between fitting in memory and not.
@@ -116,6 +211,7 @@ POST /api/v1/security-scan/repo         scan a repo/org  -> job_id, job_url
 GET  /api/v1/security-scan/job/{id}     job progress
 GET  /api/v1/security-scan/list         scans for the caller
 GET  /api/v1/security-scan/{id}         one report (JSON)
+GET  /api/v1/security-scan/{id}/tree    the same report, by folder
 ```
 
 Pages: `/security-scans`, `/security-scan/{id}` (and `/security-scan/job/{id}`

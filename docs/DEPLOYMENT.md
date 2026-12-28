@@ -79,12 +79,13 @@ download happens once per host rather than once per image pull.
 
 | Service | Image | Why it is there |
 |---|---|---|
+| `control-plane` | built from `./control_plane/Dockerfile` | The dashboard, the audit trail, the gateway and the only published port. No model stack. |
 | `api` | built from `./Dockerfile` | The detection pipeline and the HTTP API. |
+| `tika` | `apache/tika:*-full` | Reads Office files, PDFs, images and mail for project scans, with OCR. |
 | `postgres` | `postgres:16-alpine` | Entity definitions and their audit trail. |
 | `redis` | `redis:7-alpine` | Anonymisation pools — the mapping from a real value to its surrogate, so the same input anonymises consistently for the TTL. |
-| `portal` | built from `./portal` | Static management UI on nginx. |
 
-Two deliberate choices:
+Four deliberate choices:
 
 - **Postgres is not published to the host.** The API reaches it over the
   compose network. Exposing 5432 would put the definitions and their audit
@@ -93,6 +94,23 @@ Two deliberate choices:
 - **Redis does not persist.** `--save "" --appendonly no`. The pool maps real
   values to surrogates; that mapping is precisely the thing not to write to
   disk. A restart starts a fresh pool.
+- **Tika is not published either, and it is the `-full` tag.** Tika parses
+  anything it is sent, which makes an exposed Tika a remote file-parsing
+  service for the whole internet. The slim tag has no Tesseract, so every
+  scanned PDF and screenshot would come back empty with no error to explain
+  it. It is memory-capped (`JG_TIKA_MEM`, 2g) because it forks a JVM per
+  document.
+
+  To switch document extraction off entirely, set `JG_CP_TIKA_URL=` empty.
+  Office files, PDFs and images are then reported as **skipped** rather than
+  scanned — never as clean, which is the distinction that matters.
+
+  | variable | default | |
+  |---|---|---|
+  | `JG_CP_TIKA_URL` | `http://tika:9998` | empty switches extraction off |
+  | `JG_CP_TIKA_OCR` | `auto` | `auto` \| `always` \| `off` |
+  | `JG_CP_TIKA_OCR_LANGUAGES` | `eng` | `eng+fra` for more than one |
+  | `JG_TIKA_TAG` | `3.4.0.0-full` | must be a `-full` tag for OCR |
 
 ### Running without the stack
 
