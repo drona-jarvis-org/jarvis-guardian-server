@@ -218,12 +218,16 @@ label.field > span { display: block; font-size: 12px; font-weight: 600;
 
 /* ── Tables ──────────────────────────────────────────────────────────── */
 table.data { width: 100%; border-collapse: collapse; font-size: 13px; }
+/* Not sticky. It was, and `.card.flush` has `overflow: hidden`, which makes
+ * the card the sticky scrollport: the header then parked 58px down inside
+ * its own card and sat on top of the first row. A table short enough to fit
+ * a card does not need a pinned header anyway. */
 table.data th {
   text-align: left; padding: 9px 12px;
   font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
   color: var(--text-faint); font-weight: 650;
   border-bottom: 1px solid var(--border);
-  position: sticky; top: 58px; background: var(--surface); z-index: 1;
+  background: var(--surface);
 }
 table.data td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
 table.data tr:last-child td { border-bottom: 0; }
