@@ -268,3 +268,40 @@ def test_a_dead_findings_table_does_not_break_the_catalogue(monkeypatch):
 
     monkeypatch.setattr(labels_service.secscan_repo, "known_entity_types", boom)
     assert [e["slug"] for e in _run(labels_service.entity_catalogue())] == ["email_address"]
+
+
+# ── static assets must revalidate ───────────────────────────────────────────
+# A deploy that changed only CSS or JS was invisible until a hard reload: the
+# browser kept the previous release's assets and ran them against the new
+# release's markup.
+
+def _static_client():
+    from starlette.applications import Starlette
+    from starlette.testclient import TestClient
+
+    from control_plane.main import _STATIC_DIR, _RevalidatingStatic
+
+    app = Starlette()
+    app.mount("/static", _RevalidatingStatic(directory=str(_STATIC_DIR)))
+    return TestClient(app)
+
+
+def test_static_assets_are_sent_with_no_cache():
+    r = _static_client().get("/static/css/portal.css")
+    assert r.status_code == 200
+    assert r.headers.get("cache-control") == "no-cache"
+
+
+def test_static_assets_still_carry_an_etag():
+    # no-cache is only cheap because an unchanged file can answer 304.
+    r = _static_client().get("/static/js/labels.js")
+    assert r.status_code == 200
+    assert r.headers.get("etag")
+
+
+def test_a_revalidated_asset_answers_304():
+    c = _static_client()
+    first = c.get("/static/css/portal.css")
+    again = c.get("/static/css/portal.css",
+                  headers={"If-None-Match": first.headers["etag"]})
+    assert again.status_code == 304

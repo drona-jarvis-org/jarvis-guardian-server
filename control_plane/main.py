@@ -37,6 +37,27 @@ _FEATURE_BLOCK = re.compile(
     re.DOTALL)
 
 
+class _RevalidatingStatic(StaticFiles):
+    """Serve /static with `no-cache`.
+
+    Without a Cache-Control header a browser caches these heuristically,
+    and a deploy that changes only CSS or JS is invisible until someone
+    hard-reloads -- the page keeps running the previous release's code
+    against the new release's markup. `no-cache` does not mean "do not
+    store": the browser still caches, it just revalidates, and
+    StaticFiles already answers with an ETag, so an unchanged file costs
+    one 304 and no bytes.
+
+    The alternative, hashed filenames, needs a build step this portal
+    deliberately does not have.
+    """
+
+    def file_response(self, *args, **kwargs):  # type: ignore[override]
+        resp = super().file_response(*args, **kwargs)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
 def _page(name: str) -> str:
     """A template, with any block belonging to a switched-off feature
     removed before the browser ever sees it.
@@ -135,7 +156,8 @@ def create_app() -> FastAPI:
     app.include_router(api_router)
 
     _STATIC_DIR.mkdir(parents=True, exist_ok=True)
-    app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
+
+    app.mount("/static", _RevalidatingStatic(directory=str(_STATIC_DIR)), name="static")
 
     @app.middleware("http")
     async def _security_headers(request: Request, call_next):
