@@ -428,3 +428,30 @@ def test_a_genuinely_empty_result_is_still_a_clean_file():
         assert scan_support.detect_entities("nothing of interest here") == []
     finally:
         scan_support.guard_client = real
+
+
+# ── the note is read by a person, not a debugger ────────────────────────────
+
+def test_the_unreadable_note_says_something_actionable():
+    import httpx
+
+    from control_plane.services.extract import _why
+
+    req = httpx.Request("PUT", "http://tika:9998/tika")
+
+    corrupt = httpx.HTTPStatusError(
+        "", request=req, response=httpx.Response(422, request=req))
+    assert "corrupt" in _why(corrupt)
+    assert "HTTPStatusError" not in _why(corrupt)
+
+    assert "too large" in _why(httpx.HTTPStatusError(
+        "", request=req, response=httpx.Response(413, request=req)))
+    assert "timed out" in _why(httpx.TimeoutException("", request=req))
+    assert "could not be reached" in _why(httpx.ConnectError("", request=req))
+
+
+def test_an_unknown_failure_still_gets_a_plain_note():
+    from control_plane.services.extract import _why
+
+    note = _why(RuntimeError("something odd"))
+    assert note == "unreadable: extraction failed"

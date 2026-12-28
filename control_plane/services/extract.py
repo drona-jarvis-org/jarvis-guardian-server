@@ -111,6 +111,30 @@ async def _put(client: httpx.AsyncClient, filename: str, data: bytes,
     return r.text or ""
 
 
+def _why(exc: Exception) -> str:
+    """A reason a person reading a report can act on.
+
+    This note is shown next to a file in the scan report. "unreadable
+    (HTTPStatusError)" names the class of the Python object that failed,
+    which tells the reader nothing about their document and nothing about
+    what to do next.
+    """
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        if code == 422:
+            return "unreadable: the file is corrupt or not the format its name claims"
+        if code == 413:
+            return "unreadable: too large for the extractor"
+        if code >= 500:
+            return "unreadable: the extractor failed on this file"
+        return f"unreadable: the extractor refused it (HTTP {code})"
+    if isinstance(exc, httpx.TimeoutException):
+        return "unreadable: extraction timed out"
+    if isinstance(exc, httpx.ConnectError):
+        return "unreadable: the extractor could not be reached"
+    return "unreadable: extraction failed"
+
+
 async def extract(filename: str, data: bytes,
                   client: httpx.AsyncClient | None = None) -> Extracted:
     """The document's text, or an `Extracted` saying why there is none.
@@ -144,7 +168,7 @@ async def extract(filename: str, data: bytes,
             text = await _put(client, filename, data, ocr_strategy=first)
         except httpx.HTTPError as exc:
             log.info("tika could not read %s: %s", filename, type(exc).__name__)
-            return Extracted("", note=f"unreadable ({type(exc).__name__})")
+            return Extracted("", note=_why(exc))
 
         if text.strip():
             return Extracted(text, ocr=is_image or first == "ocr_and_text")
@@ -156,7 +180,7 @@ async def extract(filename: str, data: bytes,
                 text = await _put(client, filename, data,
                                   ocr_strategy="ocr_and_text")
             except httpx.HTTPError as exc:
-                return Extracted("", note=f"OCR failed ({type(exc).__name__})")
+                return Extracted("", note=f"OCR failed: {_why(exc)}")
             if text.strip():
                 return Extracted(text, ocr=True)
 
