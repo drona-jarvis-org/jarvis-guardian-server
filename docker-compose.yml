@@ -161,7 +161,10 @@ services:
     # a batch of large scans can take the host down with it.
     mem_limit: ${JG_TIKA_MEM:-2g}
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:9998/tika"]
+      # wget, not curl: the Tika image ships no curl, so a curl probe here
+      # reports the container unhealthy forever while extraction works
+      # perfectly -- a false alarm an operator will spend an afternoon on.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9998/tika"]
       interval: 30s
       timeout: 5s
       start_period: 30s
