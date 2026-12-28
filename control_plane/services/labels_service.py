@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 import time
 
-from control_plane.db.repositories import labels_repo
+from control_plane.db.repositories import labels_repo, secscan_repo
 from control_plane.services import guard_client, scan_support
 
 log = logging.getLogger("jarvis.control_plane")
@@ -58,6 +58,19 @@ async def entity_catalogue() -> list[dict]:
             "category": str(r.get("category") or "pii").strip().lower(),
             "risk": str(r.get("risk") or "medium").strip().lower(),
         })
+    # Types that have shown up in findings but are not taxonomy entries --
+    # `url` is one. They belong in the picker: otherwise a finding the
+    # report calls "unlabelled" has no way to stop being unlabelled.
+    known = {e["slug"] for e in out}
+    try:
+        for slug in await secscan_repo.known_entity_types():
+            if slug and slug.lower() not in known:
+                out.append({"slug": slug.lower(),
+                            "name": slug.replace("_", " ").title(),
+                            "category": "seen in scans", "risk": "medium"})
+    except Exception as exc:
+        log.info("could not list seen entity types: %s", exc)
+
     return sorted(out, key=lambda e: e["name"].lower())
 
 

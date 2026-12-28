@@ -284,3 +284,19 @@ async def file_stats(scan_id: str) -> dict:
         row = await cur.fetchone()
     return dict(row) if row else {"files": 0, "extracted": 0, "ocr": 0,
                                   "unreadable": 0}
+
+
+async def known_entity_types() -> list[str]:
+    """Every entity type that has actually turned up in a finding.
+
+    The taxonomy is not the whole story: detectors emit types that are not
+    taxonomy entries (`url` is one), and the secret bank emits none at all.
+    Without this the labels page can only offer what the taxonomy knows, so
+    a finding marked "unlabelled" on a report would have no way to stop
+    being unlabelled.
+    """
+    async with connect() as db:
+        cur = await db.execute(
+            "SELECT DISTINCT entity_type FROM security_findings "
+            "WHERE entity_type <> '' ORDER BY entity_type")
+        return [r["entity_type"] for r in await cur.fetchall()]

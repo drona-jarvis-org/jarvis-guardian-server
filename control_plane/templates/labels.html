@@ -170,8 +170,11 @@ function draw() {
           `<span class="chip quiet">${esc(e)}</span>`).join("")}
         ${l.entities.length > 14
           ? `<span class="chip quiet">+${l.entities.length - 14} more</span>` : ""}
-        ${l.entities.length ? "" :
-          `<span class="muted" style="font-size:12.5px">Claims nothing yet — nothing will be graded by it.</span>`}
+        ${l.entities.length ? "" : (l.slug === "secret"
+          ? `<span class="muted" style="font-size:12.5px">Claims every credential the
+              secret detector finds. Those are matched by pattern, not by entity
+              type, so there is nothing to map here.</span>`
+          : `<span class="muted" style="font-size:12.5px">Claims nothing yet — nothing will be graded by it.</span>`)}
       </div>
     </div>`).join("");
 }

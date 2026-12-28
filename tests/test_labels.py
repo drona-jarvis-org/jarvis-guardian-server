@@ -232,3 +232,39 @@ def test_the_builtins_cover_the_four_categories_reports_use():
     from control_plane.db.repositories import labels_repo
     slugs = {lab["slug"] for lab in labels_repo.BUILTIN_LABELS}
     assert slugs == {"pii", "pci", "phi", "secret"}
+
+
+def test_types_seen_in_scans_are_offered_even_when_the_taxonomy_lacks_them(monkeypatch):
+    """`url` is detected but is not a taxonomy entry, so a report calls it
+    unlabelled and the picker never offered a way to fix that."""
+    from control_plane.services import guard_client
+
+    monkeypatch.setattr(guard_client, "request", lambda *a, **k: (
+        200, [{"slug": "email_address", "entity_name": "Email",
+               "category": "pii", "risk": "high"}], None))
+
+    async def seen():
+        return ["email_address", "url", "card_pin_block"]
+
+    monkeypatch.setattr(labels_service.secscan_repo, "known_entity_types", seen)
+    cat = _run(labels_service.entity_catalogue())
+    slugs = {e["slug"] for e in cat}
+    assert {"email_address", "url", "card_pin_block"} <= slugs
+    # ... and the taxonomy entry keeps its real category rather than being
+    # overwritten by the fallback.
+    assert next(e for e in cat if e["slug"] == "email_address")["category"] == "pii"
+    assert next(e for e in cat if e["slug"] == "url")["category"] == "seen in scans"
+
+
+def test_a_dead_findings_table_does_not_break_the_catalogue(monkeypatch):
+    from control_plane.services import guard_client
+
+    monkeypatch.setattr(guard_client, "request", lambda *a, **k: (
+        200, [{"slug": "email_address", "entity_name": "Email",
+               "category": "pii", "risk": "high"}], None))
+
+    async def boom():
+        raise RuntimeError("no database")
+
+    monkeypatch.setattr(labels_service.secscan_repo, "known_entity_types", boom)
+    assert [e["slug"] for e in _run(labels_service.entity_catalogue())] == ["email_address"]
