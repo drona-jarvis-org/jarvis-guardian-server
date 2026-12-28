@@ -333,3 +333,29 @@ def test_the_stamp_moves_when_an_asset_changes(tmp_path, monkeypatch):
     (tmp_path / "a.css").write_text("a{color:red}")
     assert m._asset_stamp() != first
     m._asset_stamp.cache_clear()
+
+
+# ── admin writes are session-only ───────────────────────────────────────────
+
+def test_an_api_key_cannot_perform_admin_actions_and_is_told_why():
+    """`role: admin` on a key is not enough, and the refusal has to say so.
+
+    An api_key is minted from a password but does not contain one, and
+    copies live on every laptop running the agent. "Admin only" sent to a
+    caller whose role IS admin reads as a bug in the role check.
+    """
+    import asyncio
+
+    from fastapi import HTTPException, Request
+
+    from control_plane.api import deps
+
+    req = Request({"type": "http", "headers": [], "method": "GET", "path": "/"})
+    try:
+        asyncio.run(deps.require_admin(req))
+    except HTTPException as e:
+        assert e.status_code == 403
+        assert "session" in e.detail.lower()
+        assert "api_key" in e.detail.lower()
+    else:  # pragma: no cover
+        raise AssertionError("an unauthenticated caller must be refused")

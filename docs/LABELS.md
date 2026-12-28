@@ -100,6 +100,13 @@ POST   /api/v1/labels/seed             re-sync from the taxonomy  (admin)
 `PATCH` and `PUT /entities` are separate on purpose: conflating them would
 make "I only renamed it" quietly rewrite the mapping too.
 
+**The ones marked (admin) need a signed-in dashboard session, not an
+api_key** — the same rule as user management and everything else admin here.
+A key is minted from a password but does not contain one, and copies of it
+live on every laptop running the agent; if a key could re-scope a label, one
+stolen laptop would be an admin compromise. A key whose role is `admin` is
+still refused, and the refusal says so.
+
 ## Where it lives
 
 | | |

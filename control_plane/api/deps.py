@@ -58,8 +58,27 @@ async def current_user(request: Request) -> dict | None:
 
 
 async def require_admin(request: Request) -> dict:
+    """Admin actions need a signed-in dashboard session, not an api_key.
+
+    This is deliberate and it is the one real privilege boundary here. An
+    api_key is minted from a password but does not contain one, and copies
+    of it live on every laptop running the agent. If a key could rewrite the
+    taxonomy, add users or re-scope a label, then one stolen laptop would be
+    an admin compromise. A session cannot be minted without the password.
+
+    So the answer to "my key says role: admin and still gets 403" is that
+    the role is fine and the credential is not. Say that, rather than
+    "Admin only", which reads as a role problem to someone whose role is
+    already right.
+    """
     user = await current_user(request)
-    if not user or user.get("role") != "admin":
+    if not user:
+        raise HTTPException(
+            status_code=403,
+            detail="Admin actions need a signed-in dashboard session. "
+                   "An api_key is not accepted here, whatever role it carries.",
+        )
+    if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin only")
     return user
 
