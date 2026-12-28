@@ -4,80 +4,80 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Security scans — Jarvis Guardian</title>
-<link rel="stylesheet" href="/static/css/entities.css">
-<style>
-  table{width:100%;border-collapse:collapse;margin-top:16px;font-size:13px}
-  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line,#30363d)}
-  th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;opacity:.6}
-  .pillc{display:inline-block;padding:2px 7px;border-radius:999px;
-         font-size:11px;font-weight:650;margin-right:4px}
-  .c-critical{background:#5c1a1a;color:#ffc9c9}
-  .c-high{background:#5c3a16;color:#ffd8a8}
-  .c-medium{background:#5c5116;color:#ffec99}
-  .st{font-size:11px;text-transform:uppercase;letter-spacing:.04em;opacity:.7}
-  .empty{padding:50px;text-align:center;opacity:.6}
-  .panel{background:var(--panel,#161b22);border:1px solid var(--line,#30363d);
-         border-radius:8px;padding:16px 18px;margin:18px 0}
-  .panel h2{margin:0 0 10px;font-size:14px}
-  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-  .row input{flex:1 1 280px}
-  .hint{font-size:12px;opacity:.6;margin-top:8px;line-height:1.5}
-</style>
+<link rel="stylesheet" href="/static/css/portal.css">
 </head>
 <body>
 
 <header class="topbar">
-  <div class="brand"><span class="logo" aria-hidden="true">◆</span>
-    <span>Jarvis&nbsp;Guardian</span></div>
-  <nav class="tabs"><button class="tab is-active">Security scans</button></nav>
-  <div class="auth"><a href="/" class="btn btn--ghost">Dashboard</a></div>
+  <div class="brand"><span class="logo" aria-hidden="true">◆</span><span>Jarvis&nbsp;Guardian</span></div>
+  <nav class="navlinks">
+    <a class="navlink" href="/">Dashboard</a>
+    <a class="navlink is-active" href="/security-scans">Security scans</a>
+    <a class="navlink" href="/labels">Labels</a>
+  </nav>
+  <div class="right"><a class="btn sm" href="/">Dashboard</a></div>
 </header>
 
-<main style="padding:0 24px 60px">
-  <h1 style="margin:22px 0 2px;font-size:20px">Security scans</h1>
-  <div class="muted" style="font-size:13px">
-    Scans addressed to you &mdash; by account, by email, or by the device
-    that produced them.
+<main>
+  <div class="page-head">
+    <h1>Security scans</h1>
+    <p>Scans addressed to you — by account, by email, or by the device that
+      produced them.</p>
   </div>
 
-  <div class="panel">
+  <div class="grid cols-3" style="margin-bottom:18px">
+    <div class="card stat"><div class="n" id="n-scans">—</div>
+      <div class="k">Scans</div></div>
+    <div class="card stat critical"><div class="n" id="n-critical">—</div>
+      <div class="k">Critical findings</div></div>
+    <div class="card stat high"><div class="n" id="n-high">—</div>
+      <div class="k">High findings</div></div>
+  </div>
+
+  <div class="card" style="margin-bottom:18px">
     <h2>Your email</h2>
+    <p class="sub">Reports are addressed by account, by email and by the
+      device that produced them. Setting an address here lets a scan filed
+      against it reach you even when it was started from a machine you have
+      not signed in on.</p>
     <div class="row">
-      <input id="email" type="email" placeholder="you@company.com" autocomplete="email">
-      <button id="save-email" class="btn">Save</button>
+      <div class="grow"><input id="email" type="email" placeholder="you@company.com"
+             autocomplete="email"></div>
+      <button id="save-email" class="btn primary">Save</button>
     </div>
-    <div class="hint" id="emailmsg">
-      Reports are addressed by account, by email and by the device that
-      produced them. Setting an address here lets a scan filed against it
-      reach you even when it was started from a machine you have not signed
-      in on.
-    </div>
+    <div class="muted" id="emailmsg" style="font-size:12.5px;margin-top:9px"></div>
   </div>
 
   <!-- jg:if repo_scan -->
-  <div class="panel">
+  <div class="card" style="margin-bottom:18px">
     <h2>Scan a repository</h2>
+    <p class="sub">The token is used for the clone and is never stored. Clones
+      are shallow: history is not scanned, because fetching every revision of
+      every repo turns minutes into hours and a committed secret needs
+      rotating whichever commit holds it.</p>
     <div class="row">
-      <input id="target" type="text"
-             placeholder="https://github.com/org/repo  —  or an org / group to scan every repo in it">
+      <div class="grow"><input id="target" type="text"
+             placeholder="https://github.com/org/repo — or an org to scan every repo in it"></div>
       <input id="token" type="password" placeholder="Access token (private targets)"
-             style="flex:0 1 260px" autocomplete="off">
-      <button id="go" class="btn">Scan</button>
+             style="flex:0 1 240px" autocomplete="off">
+      <button id="go" class="btn primary">Scan</button>
     </div>
-    <div class="hint">
-      The token is used for the clone and is never stored. Clones are shallow:
-      history is not scanned, because fetching every revision of every repo
-      turns minutes into hours and a committed secret needs rotating whichever
-      commit holds it.
-    </div>
-    <div id="jobmsg" class="hint"></div>
+    <div class="muted" id="jobmsg" style="font-size:12.5px;margin-top:9px"></div>
   </div>
   <!-- jg:endif repo_scan -->
 
-  <table><thead><tr><th>What</th><th>Source</th><th>Where</th>
-    <th>Findings</th><th>Status</th><th>Started</th></tr></thead>
-    <tbody id="rows"></tbody></table>
-  <div id="empty" class="empty" hidden>No scans yet.</div>
+  <div class="card flush">
+    <table class="data">
+      <thead><tr><th>What</th><th>Source</th><th>Where</th>
+        <th>Findings</th><th>Status</th><th>Started</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="empty" id="empty" hidden>
+      <div class="big">No scans yet</div>
+      <div>Run <code>jarvis-guardian --security-scan</code> in a project and
+        its report appears here.</div>
+    </div>
+  </div>
 </main>
 
 <script>
@@ -101,21 +101,37 @@ async function load() {
   if (!r.ok) return;
   const {scans} = await r.json();
   document.getElementById("empty").hidden = scans.length > 0;
+
+  let crit = 0, high = 0;
+  for (const s of scans) {
+    crit += (s.counts || {}).critical || 0;
+    high += (s.counts || {}).high || 0;
+  }
+  document.getElementById("n-scans").textContent = scans.length;
+  document.getElementById("n-critical").textContent = crit;
+  document.getElementById("n-high").textContent = high;
+
   document.getElementById("rows").innerHTML = scans.map(s => {
     const c = s.counts || {};
     const pills = ["critical", "high", "medium"]
-      .filter(k => c[k]).map(k => `<span class="pillc c-${k}">${c[k]} ${k}</span>`)
-      .join("") || '<span class="muted">none</span>';
+      .filter(k => c[k])
+      .map(k => `<span class="chip ${k}"><span class="dot"></span>${c[k]}</span>`)
+      .join("") || '<span class="chip ok">clean</span>';
     const what = s.repo_name || s.project_name || s.folder_path || s.id;
     const where = s.source === "repo"
       ? esc(s.repo_url || "") : esc(s.hostname || s.device_id || "");
+    const status = s.status === "running"
+      ? '<span class="chip quiet"><span class="spin" style="width:9px;height:9px;border-width:1.5px"></span> running</span>'
+      : s.status === "failed"
+        ? '<span class="chip critical">failed</span>'
+        : '<span class="chip quiet">done</span>';
     return `<tr>
-      <td><a href="/security-scan/${esc(s.id)}">${esc(what)}</a></td>
-      <td class="st">${esc(s.source)}</td>
-      <td style="font-size:12px;opacity:.75">${where}</td>
+      <td><a href="/security-scan/${esc(s.id)}"><b>${esc(what)}</b></a></td>
+      <td><span class="chip quiet">${esc(s.source)}</span></td>
+      <td class="muted" style="font-size:12px">${where}</td>
       <td>${pills}</td>
-      <td class="st">${esc(s.status)}</td>
-      <td style="font-size:12px;opacity:.7">${esc(s.created_at)}</td></tr>`;
+      <td>${status}</td>
+      <td class="muted" style="font-size:12px">${esc(s.created_at)}</td></tr>`;
   }).join("");
 }
 

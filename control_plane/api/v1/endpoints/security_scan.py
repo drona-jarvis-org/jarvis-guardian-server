@@ -45,6 +45,9 @@ class StartScan(BaseModel):
 class ScanFile(BaseModel):
     path: str
     content: str
+    # "text" -- content is the file's text, decoded by the agent.
+    # "base64" -- content is the document itself, for Tika to read here.
+    encoding: str = "text"
 
 
 class Batch(BaseModel):
@@ -191,6 +194,26 @@ async def get_job(job_id: str, user: dict = Depends(require_api_key_or_session))
 
 
 # ── Reading reports ─────────────────────────────────────────────────────────
+
+@router.get("/{scan_id}/tree")
+async def get_tree(scan_id: str, request: Request,
+                   x_device_id: str = Header(default="")):
+    """The scan as a folder tree: counts per folder, down to the files.
+
+    Same access rules as the report itself -- this is the report, arranged
+    differently, so a path that let someone read it here and not there
+    would be a hole with a different URL.
+    """
+    scan = await secscan_repo.get_scan(scan_id)
+    if not scan:
+        raise HTTPException(404, "no such scan")
+    user = await current_user(request)
+    if not scans.visible_to(scan, user, device_id=x_device_id.strip()):
+        raise HTTPException(403, "this report belongs to someone else")
+    return {"ok": True, "scan_id": scan_id, **await scans.tree(scan_id)}
+
+
+
 
 @router.get("/list")
 async def list_scans(request: Request, x_device_id: str = Header(default=""),

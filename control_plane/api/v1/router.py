@@ -10,6 +10,7 @@ from control_plane.api.v1.endpoints import (
     gateway,
     guardian,
     install,
+    labels,
     pii,
     security_scan,
     urlguard,
@@ -26,4 +27,5 @@ api_router.include_router(users.router)
 api_router.include_router(audit.router)
 api_router.include_router(gateway.router)
 api_router.include_router(entities.router)
+api_router.include_router(labels.router)
 api_router.include_router(security_scan.router)

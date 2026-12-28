@@ -162,6 +162,24 @@ class Settings(BaseSettings):
     # and the panel renders and the route answers again.
     repo_scan_enabled: bool = False
 
+    # ── Document extraction (Apache Tika) ───────────────────────────────────
+    # Office files, PDFs, images and mail are containers, not text: without
+    # an extractor a folder of contracts scans "clean" because nothing in it
+    # could be decoded. Tika is Java, so it runs as its own container rather
+    # than inside either Python tier.
+    #
+    # Empty URL switches extraction off -- those files are then reported as
+    # skipped, never as scanned, because a scanner that quietly reads nothing
+    # is worse than one that says it could not.
+    tika_url: str = "http://tika:9998"
+    tika_timeout: float = 120.0       # OCR on a long scan is not quick
+    tika_concurrency: int = 4         # Tika forks a JVM per document
+    tika_ocr_languages: str = "eng"   # "eng+fra" for more than one
+    # auto    images always, PDFs only when the text layer comes back empty
+    # always  OCR every PDF as well (slow; Tika warns about this itself)
+    # off     embedded text only, images skipped
+    tika_ocr: str = "auto"
+
     # ── Detection engine (the `app/` service in this repo) ───────────────────
     # Empty URL means "not configured" -- callers treat the feature as
     # unavailable rather than failing hard (see services/guard_client.py).

@@ -57,6 +57,11 @@ services:
       JG_CP_SESSION_COOKIE_SECURE: ${JG_CP_SESSION_COOKIE_SECURE:-true}
       JG_CP_TRUST_PROXY_HEADERS: ${JG_CP_TRUST_PROXY_HEADERS:-false}
       JG_CP_WORKERS: ${JG_CP_WORKERS:-1}
+      # Document extraction. Empty this to turn it off -- Office files, PDFs
+      # and images are then reported as skipped rather than scanned.
+      JG_CP_TIKA_URL: ${JG_CP_TIKA_URL-http://tika:9998}
+      JG_CP_TIKA_OCR: ${JG_CP_TIKA_OCR:-auto}
+      JG_CP_TIKA_OCR_LANGUAGES: ${JG_CP_TIKA_OCR_LANGUAGES:-eng}
     ports: ["${JG_CP_PORT:-8610}:8610"]
     volumes:
       # Uploaded agent binaries/installers and the logs.
@@ -69,6 +74,9 @@ services:
       # trail and the URL guard do not need it, and holding them hostage to a
       # model download is how a first `up` looks broken for five minutes.
       api:      { condition: service_started }
+      # service_started for the same reason as the engine: a scan that
+      # cannot extract still reports its source files.
+      tika:     { condition: service_started }
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8610/health"]
       interval: 30s
@@ -136,6 +144,27 @@ services:
       timeout: 5s
       # Generous: a first start downloads the spaCy model before it serves.
       start_period: 300s
+      retries: 5
+
+  # ── Document extraction ────────────────────────────────────────────────────
+  # Reads Office files, PDFs, images and mail. The `-full` tag is required,
+  # not a preference: the slim image has no Tesseract, so every scanned PDF
+  # and every screenshot comes back empty with no error to explain it.
+  #
+  # No ports. Tika will parse anything anyone sends it, which makes an
+  # exposed Tika a remote file-parsing service for the whole internet; it is
+  # reachable only from inside this network.
+  tika:
+    image: apache/tika:${JG_TIKA_TAG:-3.4.0.0-full}
+    restart: unless-stopped
+    # Tika forks a JVM per document and OCR is memory hungry; without a cap
+    # a batch of large scans can take the host down with it.
+    mem_limit: ${JG_TIKA_MEM:-2g}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9998/tika"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
       retries: 5
 
   postgres:

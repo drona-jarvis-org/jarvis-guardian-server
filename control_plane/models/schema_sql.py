@@ -213,6 +213,63 @@ ALTER TABLE security_scans ADD COLUMN IF NOT EXISTS job_id TEXT;
 -- Users gained an email so a report can be addressed and claimed by it.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT '';
 
+-- Every file the scan looked at, not only the ones that held something.
+--
+-- Findings alone cannot answer "12 of 340 files in this folder are
+-- sensitive", and they cannot show that four PDFs failed to extract --
+-- which, in a folder that then reports zero findings, is the difference
+-- between clean and unread.
+CREATE TABLE IF NOT EXISTS security_scan_files (
+    scan_id   TEXT NOT NULL REFERENCES security_scans(id) ON DELETE CASCADE,
+    file      TEXT NOT NULL,
+    bytes     BIGINT  NOT NULL DEFAULT 0,
+    extracted BOOLEAN NOT NULL DEFAULT FALSE,  -- text came from Tika
+    ocr       BOOLEAN NOT NULL DEFAULT FALSE,  -- ... and from OCR at that
+    readable  BOOLEAN NOT NULL DEFAULT TRUE,
+    note      TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (scan_id, file)
+);
+
+-- ── Sensitivity labels ──────────────────────────────────────────────────
+-- What this organisation calls sensitive, rather than what the taxonomy
+-- happens to ship. A label groups entity types under a name people here
+-- already use ("Customer PII", "Trading data"), and a finding inherits its
+-- severity from the label when one claims it.
+--
+-- PII, PCI and PHI are labels too, not a separate concept bolted beside
+-- them: they arrive as builtins seeded from the taxonomy's own `category`
+-- column, so the page is useful on a fresh install and an admin can still
+-- narrow or rename what they cover.
+--
+-- Labels are deployment-wide. There is no tenant table here -- one
+-- deployment is one organisation -- so every user sees the same set and
+-- only an admin can change it.
+CREATE TABLE IF NOT EXISTS labels (
+    id          SERIAL PRIMARY KEY,
+    slug        TEXT NOT NULL UNIQUE,
+    name        TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    colour      TEXT NOT NULL DEFAULT '#6d5ae6',
+    severity    TEXT NOT NULL DEFAULT 'high',   -- critical|high|medium|low
+    -- False for a label that marks something worth seeing but not worth
+    -- counting as a sensitive file -- an "Internal only" tag, say. Without
+    -- it every new label inflates the number everyone reports upward.
+    sensitive   BOOLEAN NOT NULL DEFAULT TRUE,
+    -- Seeded, not authored. Builtins can be edited but not deleted: the
+    -- findings already filed against them would lose their grading.
+    builtin     BOOLEAN NOT NULL DEFAULT FALSE,
+    created_by  BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    created_at  TEXT NOT NULL DEFAULT {NOW_ISO}
+);
+
+-- Which entity types a label claims. Many-to-many on purpose: an Aadhaar
+-- number is PII and, to an Indian insurer, also "Customer identity".
+CREATE TABLE IF NOT EXISTS label_entities (
+    label_id    INTEGER NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
+    entity_type TEXT NOT NULL,
+    PRIMARY KEY (label_id, entity_type)
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_ts     ON events(ts DESC);
 CREATE INDEX IF NOT EXISTS idx_url_events_ts ON url_events(ts DESC);
 CREATE INDEX IF NOT EXISTS idx_pii_req_ts    ON pii_requests(ts DESC);
@@ -232,4 +289,8 @@ CREATE INDEX IF NOT EXISTS idx_secfind_scan   ON security_findings(scan_id);
 CREATE INDEX IF NOT EXISTS idx_secfind_sev    ON security_findings(scan_id, severity);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email
     ON users(lower(email)) WHERE email <> '';
+CREATE INDEX IF NOT EXISTS idx_secfile_scan   ON security_scan_files(scan_id);
+CREATE INDEX IF NOT EXISTS idx_label_ent_type  ON label_entities(entity_type);
+CREATE INDEX IF NOT EXISTS idx_label_ent_label ON label_entities(label_id);
+CREATE INDEX IF NOT EXISTS idx_secfind_file    ON security_findings(scan_id, file);
 """

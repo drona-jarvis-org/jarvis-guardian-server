@@ -90,12 +90,34 @@ async def lifespan(app: FastAPI):
 
     from control_plane.services import engine_bootstrap
     creds = asyncio.create_task(engine_bootstrap.supervise())
+
+    # Seed PII / PCI / PHI / Secrets and point them at the taxonomy. In the
+    # background and not awaited, for the same reason as the credentials:
+    # it needs the engine, which may still be loading a model, and a
+    # dashboard that will not start until the taxonomy is ready is a
+    # dashboard that looks broken for five minutes.
+    async def _seed_labels() -> None:
+        from control_plane.services import labels_service
+        for attempt in range(10):
+            try:
+                got = await labels_service.seed()
+                if got["taxonomy_seen"]:
+                    log.info("labels ready: %s", got)
+                    return
+            except Exception as exc:
+                log.info("label seeding attempt %d failed: %s", attempt + 1, exc)
+            await asyncio.sleep(min(60, 5 * (attempt + 1)))
+        log.info("labels seeded without a taxonomy; press Re-sync once the "
+                 "engine is up")
+
+    seeding = asyncio.create_task(_seed_labels())
     try:
         yield
     finally:
-        creds.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await creds
+        for task in (creds, seeding):
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
         # Close what was opened, so a reload or a shutdown does not leave
         # Postgres connections pinned until they time out server-side.
         from control_plane.services import cache
@@ -165,6 +187,19 @@ def create_app() -> FastAPI:
         if not await current_user(request):
             return RedirectResponse("/login?next=/security-scans", status_code=302)
         return HTMLResponse(_page("security_scans.html"))
+
+    @app.get("/labels", response_class=HTMLResponse)
+    async def labels_page(request: Request):
+        """Sensitivity labels -- what this organisation calls sensitive.
+
+        Readable by any signed-in user: labels are the vocabulary every
+        report is written in, so hiding them from the people reading the
+        reports would be perverse. The API refuses the writes to anyone
+        who is not an admin.
+        """
+        if not await current_user(request):
+            return RedirectResponse("/login?next=/labels", status_code=302)
+        return HTMLResponse(_page("labels.html"))
 
     @app.get("/security-scan/job/{job_id}", response_class=HTMLResponse)
     async def security_job_page(request: Request, job_id: str):

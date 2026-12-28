@@ -3,137 +3,154 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Security scan report — Jarvis Guardian</title>
-<link rel="stylesheet" href="/static/css/entities.css">
-<style>
-  .meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
-        gap:14px;margin:18px 0}
-  .meta div{background:var(--panel,#161b22);border:1px solid var(--line,#30363d);
-        border-radius:8px;padding:12px 14px}
-  .meta b{display:block;font-size:11px;text-transform:uppercase;
-        letter-spacing:.06em;opacity:.6;margin-bottom:5px;font-weight:600}
-  .meta span{font-size:13px;word-break:break-all}
-  .cards{display:flex;gap:12px;flex-wrap:wrap;margin:18px 0}
-  .card{flex:1 1 150px;background:var(--panel,#161b22);
-        border:1px solid var(--line,#30363d);border-radius:8px;padding:14px 16px}
-  .card .n{font-size:28px;font-weight:650;line-height:1.1}
-  .card .l{font-size:12px;opacity:.65;margin-top:3px}
-  .card.crit .n{color:#ff6b6b}.card.high .n{color:#ffa94d}
-  .card.med .n{color:#ffd43b}.card.sec .n{color:#ff8787}
-  .sev{display:inline-block;padding:2px 8px;border-radius:999px;
-       font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.04em}
-  .sev.critical{background:#5c1a1a;color:#ffc9c9}
-  .sev.high{background:#5c3a16;color:#ffd8a8}
-  .sev.medium{background:#5c5116;color:#ffec99}
-  .sev.low{background:#2b3a4a;color:#a5d8ff}
-  .kind{font-size:11px;opacity:.6;text-transform:uppercase}
-  table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
-  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line,#30363d)}
-  th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;opacity:.6}
-  td.file{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;
-          word-break:break-all;max-width:360px}
-  td.prev{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;opacity:.8}
-  .note{font-size:12px;opacity:.6}
-  .empty{padding:40px;text-align:center;opacity:.6}
-  .filters{display:flex;gap:10px;align-items:center;margin-top:20px;flex-wrap:wrap}
-  .banner{padding:10px 14px;border-radius:8px;margin:14px 0;font-size:13px}
-  .banner.run{background:#1c2f4a;border:1px solid #2c4a74}
-  .banner.fail{background:#4a1c1c;border:1px solid #743030}
-  .banner.safe{background:#15341f;border:1px solid #2a6340}
-</style>
+<title>Security scan — Jarvis Guardian</title>
+<link rel="stylesheet" href="/static/css/portal.css">
 </head>
 <body>
 
 <header class="topbar">
-  <div class="brand"><span class="logo" aria-hidden="true">◆</span>
-    <span>Jarvis&nbsp;Guardian</span></div>
-  <nav class="tabs"><button class="tab is-active">Security scan</button></nav>
-  <div class="auth">
-    <a href="/security-scans" class="btn btn--ghost">All scans</a>
-    <a href="/" class="btn btn--ghost">Dashboard</a>
-  </div>
+  <div class="brand"><span class="logo" aria-hidden="true">◆</span><span>Jarvis&nbsp;Guardian</span></div>
+  <nav class="navlinks">
+    <a class="navlink" href="/">Dashboard</a>
+    <a class="navlink is-active" href="/security-scans">Security scans</a>
+    <a class="navlink" href="/labels">Labels</a>
+  </nav>
+  <div class="right"><a class="btn sm" href="/security-scans">All scans</a></div>
 </header>
 
-<main style="padding:0 24px 60px">
-  <h1 id="title" style="margin:22px 0 2px;font-size:20px">Security scan</h1>
-  <div id="sub" class="muted" style="font-size:13px"></div>
-
-  <div id="banner"></div>
-  <div class="meta" id="meta"></div>
-  <div class="cards" id="cards"></div>
-
-  <div class="filters">
-    <select id="f-sev"><option value="">All severities</option>
-      <option value="critical">Critical</option><option value="high">High</option>
-      <option value="medium">Medium</option><option value="low">Low</option></select>
-    <select id="f-kind"><option value="">Secrets and data</option>
-      <option value="secret">Secrets only</option><option value="pii">PII</option>
-      <option value="pci">PCI</option><option value="phi">PHI</option></select>
-    <input id="f-q" type="search" placeholder="Filter by file or type…">
-    <span class="spacer"></span><span id="count" class="muted"></span>
+<main>
+  <div class="page-head">
+    <h1 id="title">Security scan</h1>
+    <p id="sub"></p>
   </div>
 
-  <table id="tbl">
-    <thead><tr><th>Severity</th><th>What</th><th>File</th><th>Line</th>
-      <th>Preview</th><th>Note</th></tr></thead>
-    <tbody id="rows"></tbody>
-  </table>
-  <div id="empty" class="empty" hidden></div>
+  <div id="banner"></div>
+
+  <div class="grid cols-4" id="cards" style="margin-bottom:16px"></div>
+
+  <div class="card" style="margin-bottom:16px">
+    <h2>Where this came from</h2>
+    <p class="sub">A report is addressed by account, by email and by the device
+      that produced it, so the link opens on a machine that never signed in.</p>
+    <div class="meta" id="meta"></div>
+  </div>
+
+  <div class="toolbar">
+    <div class="row" style="gap:6px">
+      <button class="btn sm" id="tab-tree" data-view="tree">Folders</button>
+      <button class="btn sm" id="tab-list" data-view="list">All findings</button>
+    </div>
+    <div class="spacer"></div>
+    <input type="search" id="f-q" placeholder="Filter by file, entity or label"
+           style="max-width:260px">
+    <select id="f-sev" style="max-width:150px">
+      <option value="">Any severity</option>
+      <option value="critical">Critical</option>
+      <option value="high">High</option>
+      <option value="medium">Medium</option>
+      <option value="low">Low</option>
+    </select>
+    <select id="f-kind" style="max-width:150px">
+      <option value="">Any kind</option>
+      <option value="secret">Secrets</option>
+      <option value="pii">PII</option>
+      <option value="pci">PCI</option>
+      <option value="phi">PHI</option>
+    </select>
+    <button class="btn sm" id="expand">Expand all</button>
+  </div>
+
+  <div class="card flush" id="view-tree">
+    <div class="tree" id="tree"></div>
+    <div class="empty" id="tree-empty" hidden></div>
+  </div>
+
+  <div class="card flush" id="view-list" hidden>
+    <table class="data">
+      <thead><tr><th>Severity</th><th>What</th><th>Labels</th><th>File</th>
+        <th>Line</th><th>Preview</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="empty" id="list-empty" hidden></div>
+  </div>
+  <div class="muted" id="count" style="margin-top:10px;font-size:12.5px"></div>
 </main>
 
 <script>
-const SCAN_ID = location.pathname.split("/").filter(Boolean).pop();
-// The agent prints its link with ?d=<device id> on it. That parameter is
-// how a report opens on a machine that has never signed in to the
-// dashboard -- the common case the first time someone runs a scan. It is
-// remembered so the link keeps working after the query string is gone,
-// and stripped from the address bar so it is not re-shared by accident.
+const SCAN_ID = location.pathname.split("/").pop();
+
+// The agent prints its link with ?d=<device id>. That parameter is how a
+// report opens on a machine that has never signed in to the dashboard --
+// the common case the first time anyone runs a scan. It is remembered so
+// the link keeps working, then stripped so it is not re-shared by accident.
 const _q = new URLSearchParams(location.search);
 if (_q.get("d")) {
   localStorage.setItem("jg_device_id", _q.get("d"));
   history.replaceState({}, "", location.pathname);
 }
 const DEVICE = localStorage.getItem("jg_device_id") || "";
-let ALL = [];
+const HDRS = DEVICE ? {"X-Device-Id": DEVICE} : {};
+
+let ALL = [], TREE = null, OPEN = new Set([""]), VIEW = "tree";
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g,
   c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const bytes = n => n > 1048576 ? (n/1048576).toFixed(1) + " MB"
+                 : n > 1024 ? (n/1024).toFixed(0) + " KB" : n + " B";
+
+function labelChips(labels) {
+  return (labels || []).map(l =>
+    `<span class="chip label" style="--c:${esc(l.colour)}">${esc(l.name)}</span>`
+  ).join("");
+}
 
 async function load() {
-  const h = DEVICE ? {"X-Device-Id": DEVICE} : {};
-  const r = await fetch(`/api/v1/security-scan/${SCAN_ID}`, {headers: h});
-  if (r.status === 403) return fail("This report belongs to someone else.");
-  if (r.status === 404) return fail("No such scan.");
-  if (!r.ok) return fail("Could not load this report.");
-  const d = await r.json();
-  render(d.scan, d.summary, d.findings);
-  // A running scan keeps updating; stop polling once it is finished.
+  const [rep, tree] = await Promise.all([
+    fetch(`/api/v1/security-scan/${SCAN_ID}`, {headers: HDRS}),
+    fetch(`/api/v1/security-scan/${SCAN_ID}/tree`, {headers: HDRS}),
+  ]);
+  if (rep.status === 403) return fail("This report belongs to someone else.");
+  if (rep.status === 404) return fail("No such scan.");
+  if (!rep.ok) return fail("Could not load this report.");
+  const d = await rep.json();
+  TREE = tree.ok ? await tree.json() : null;
+  render(d.scan, d.summary, d.findings, d.files || {});
   if (d.scan.status === "running") setTimeout(load, 3000);
 }
 
 function fail(msg) {
   document.getElementById("banner").innerHTML =
-    `<div class="banner fail">${esc(msg)}</div>`;
+    `<div class="notice bad" style="margin-bottom:16px">${esc(msg)}</div>`;
 }
 
-function render(scan, sum, findings) {
+function render(scan, sum, findings, files) {
   ALL = findings;
   const what = scan.repo_name || scan.project_name || scan.folder_path || "project";
-  document.getElementById("title").textContent = `Security scan — ${what}`;
+  document.getElementById("title").textContent = what;
   document.getElementById("sub").textContent =
     `${scan.source === "repo" ? "Repository" : "Agent"} scan · started ${scan.created_at}`
     + (scan.finished_at ? ` · finished ${scan.finished_at}` : "");
 
   const b = document.getElementById("banner");
+  const unread = (files.unreadable || 0);
+  let notices = "";
   if (scan.status === "running")
-    b.innerHTML = `<div class="banner run">Scan in progress — `
-      + `${scan.files_scanned} file(s) so far. This page updates itself.</div>`;
+    notices += `<div class="notice" style="margin-bottom:12px"><span class="spin"></span>
+      &nbsp;Scanning — ${scan.files_scanned} file(s) so far. This page updates itself.</div>`;
   else if (scan.status === "failed")
-    b.innerHTML = `<div class="banner fail">Scan failed: ${esc(scan.error || "unknown error")}</div>`;
+    notices += `<div class="notice bad" style="margin-bottom:12px">Scan failed:
+      ${esc(scan.error || "unknown error")}</div>`;
   else if (!findings.length)
-    b.innerHTML = `<div class="banner safe">No secrets or sensitive data found `
-      + `in ${scan.files_scanned} file(s).</div>`;
-  else b.innerHTML = "";
+    notices += `<div class="notice good" style="margin-bottom:12px">Nothing sensitive
+      found in ${scan.files_scanned} file(s).</div>`;
+  // Unreadable files are called out even on a clean scan: "we found nothing"
+  // and "we could not read these" are different answers and only one of
+  // them should reassure anyone.
+  if (unread)
+    notices += `<div class="notice" style="margin-bottom:12px">${unread} file(s)
+      could not be read — they are listed in the tree, marked
+      <em>unreadable</em>. A scan cannot clear a file it never saw.</div>`;
+  b.innerHTML = notices;
 
   const rows = [
     ["User", scan.username || "—"], ["Email", scan.email || "—"],
@@ -143,48 +160,187 @@ function render(scan, sum, findings) {
     ["Folder on device", scan.folder_path || "—"],
     ["Branch", scan.repo_branch || "—"],
     ["Files scanned", `${scan.files_scanned} of ${scan.files_seen || scan.files_scanned}`],
-    ["Skipped", String(scan.files_skipped)],
-    ["Read", `${(scan.bytes_read/1048576).toFixed(2)} MB`],
+    ["Documents extracted", `${files.extracted || 0}${files.ocr ? ` (${files.ocr} by OCR)` : ""}`],
+    ["Unreadable", String(unread)],
     ["Duration", scan.duration_ms ? `${(scan.duration_ms/1000).toFixed(1)} s` : "—"],
   ];
   document.getElementById("meta").innerHTML = rows
-    .map(([k, v]) => `<div><b>${esc(k)}</b><span>${esc(v)}</span></div>`).join("");
+    .map(([k, v]) => `<div><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`)
+    .join("");
 
   const s = sum.by_severity || {};
+  const t = (TREE && TREE.totals) || {};
   document.getElementById("cards").innerHTML = `
-    <div class="card"><div class="n">${sum.total||0}</div><div class="l">Findings</div></div>
-    <div class="card sec"><div class="n">${(sum.by_kind||{}).secret||0}</div><div class="l">Secrets</div></div>
-    <div class="card crit"><div class="n">${s.critical||0}</div><div class="l">Critical</div></div>
-    <div class="card high"><div class="n">${s.high||0}</div><div class="l">High</div></div>
-    <div class="card med"><div class="n">${s.medium||0}</div><div class="l">Medium</div></div>
-    <div class="card"><div class="n">${sum.files_with_findings||0}</div><div class="l">Files affected</div></div>`;
+    <div class="card stat ${t.sensitive_files ? "critical" : "ok"}">
+      <div class="n">${t.sensitive_files ?? 0}</div>
+      <div class="k">Sensitive files</div></div>
+    <div class="card stat"><div class="n">${sum.total||0}</div>
+      <div class="k">Findings</div></div>
+    <div class="card stat critical"><div class="n">${s.critical||0}</div>
+      <div class="k">Critical</div></div>
+    <div class="card stat high"><div class="n">${s.high||0}</div>
+      <div class="k">High</div></div>`;
   draw();
 }
 
-function draw() {
+// ── The folder tree ───────────────────────────────────────────────────────
+// Rendered from a flat map of folders, each already carrying its subtree's
+// totals, so opening a folder is a re-render and never another request.
+
+function matches(f) {
   const sev = document.getElementById("f-sev").value;
   const kind = document.getElementById("f-kind").value;
   const q = document.getElementById("f-q").value.toLowerCase();
-  const rows = ALL.filter(f =>
-    (!sev || f.severity === sev) && (!kind || f.kind === kind) &&
-    (!q || (f.file + " " + f.entity_type + " " + f.name).toLowerCase().includes(q)));
-  document.getElementById("count").textContent =
-    `${rows.length} of ${ALL.length} finding(s)`;
-  document.getElementById("rows").innerHTML = rows.map(f => `
-    <tr><td><span class="sev ${esc(f.severity)}">${esc(f.severity)}</span></td>
-      <td>${esc(f.name || f.entity_type)}<div class="kind">${esc(f.kind)}${
-        f.occurrences > 1 ? ` · ${f.occurrences}×` : ""}</div></td>
-      <td class="file">${esc(f.file)}</td><td>${f.line || ""}</td>
-      <td class="prev">${esc(f.preview)}</td>
-      <td class="note">${esc(f.note || "")}</td></tr>`).join("");
-  const e = document.getElementById("empty");
-  e.hidden = rows.length > 0;
-  e.textContent = ALL.length ? "Nothing matches that filter."
-                             : "No findings recorded for this scan.";
+  const hay = (f.file + " " + f.entity_type + " " + (f.name || "") + " "
+    + (f.labels || []).map(l => l.name).join(" ")).toLowerCase();
+  return (!sev || f.severity === sev) && (!kind || f.kind === kind)
+      && (!q || hay.includes(q));
 }
 
+function filtering() {
+  return !!(document.getElementById("f-q").value
+         || document.getElementById("f-sev").value
+         || document.getElementById("f-kind").value);
+}
+
+function sevChips(sevs) {
+  return ["critical", "high", "medium", "low"]
+    .filter(k => sevs[k]).map(k =>
+      `<span class="chip ${k}"><span class="dot"></span>${sevs[k]}</span>`).join("");
+}
+
+function drawTree() {
+  const host = document.getElementById("tree");
+  const empty = document.getElementById("tree-empty");
+  if (!TREE || !TREE.folders || !Object.keys(TREE.folders).length) {
+    host.innerHTML = "";
+    empty.hidden = false;
+    empty.innerHTML = `<div class="big">No files recorded</div>
+      <div>This scan stored findings but not a file list — it ran before the
+      folder view existed.</div>`;
+    return;
+  }
+  empty.hidden = true;
+  const out = [];
+
+  const folderRow = (path, depth) => {
+    const f = TREE.folders[path];
+    if (!f) return;
+    const open = OPEN.has(path);
+    const pct = f.files ? Math.round(100 * f.sensitive_files / f.files) : 0;
+    out.push(`<div class="tnode ${open ? "open" : ""} ${f.sensitive_files ? "" : "clean"}"
+        data-folder="${esc(path)}" style="padding-left:${14 + depth * 18}px">
+      <span class="label">
+        <span class="caret">▸</span><span class="icon">📁</span>
+        <span class="nm">${esc(f.name || "/")}</span>
+        ${f.unreadable_files ? `<span class="chip quiet">${f.unreadable_files} unreadable</span>` : ""}
+      </span>
+      <span class="counts">${sevChips(f.severities)}</span>
+      <span class="counts">
+        <span class="muted" style="font-size:12px">${f.sensitive_files} / ${f.files}</span>
+        <span class="meter" title="${pct}% of files in here are sensitive">
+          <i style="width:${pct}%"></i></span>
+      </span>
+    </div>`);
+    if (!open) return;
+    for (const child of f.children) folderRow(child, depth + 1);
+    for (const file of f.direct_files) fileRow(file, depth + 1);
+  };
+
+  const fileRow = (rec, depth) => {
+    const hits = (rec.findings || []).filter(matches);
+    // With a filter on, a file earns its row by matching it. With no filter
+    // every file is listed -- including the clean ones, because "scanned and
+    // clean" is information and an empty folder is not.
+    if (filtering() && !hits.length) return;
+    const key = "f:" + rec.file;
+    const open = OPEN.has(key);
+    out.push(`<div class="tnode is-file ${open ? "open" : ""} ${hits.length ? "" : "clean"}"
+        data-file="${esc(rec.file)}" style="padding-left:${14 + depth * 18}px">
+      <span class="label">
+        <span class="caret">${hits.length ? "▸" : "&nbsp;"}</span>
+        <span class="icon">${rec.extracted ? (rec.ocr ? "🔍" : "📄") : "📄"}</span>
+        <span class="nm">${esc(rec.file.split("/").pop())}</span>
+        ${rec.readable ? "" : `<span class="chip quiet" title="${esc(rec.note)}">unreadable</span>`}
+        ${rec.ocr ? `<span class="chip quiet">OCR</span>` : ""}
+        ${labelChips(rec.labels)}
+      </span>
+      <span class="counts">${rec.severity ? `<span class="chip ${esc(rec.severity)}">
+        <span class="dot"></span>${esc(rec.severity)}</span>` : ""}</span>
+      <span class="counts"><span class="muted" style="font-size:12px">${
+        hits.length ? hits.length + " finding" + (hits.length > 1 ? "s" : "") : bytes(rec.bytes)
+      }</span></span>
+    </div>`);
+    if (open && hits.length) {
+      out.push(`<div class="findings-in-file">` + hits.map(f => `
+        <div class="finding">
+          <span class="chip ${esc(f.severity)}"><span class="dot"></span>${esc(f.severity)}</span>
+          <span><b>${esc(f.name || f.entity_type)}</b>
+            ${f.occurrences > 1 ? `<span class="muted"> · ${f.occurrences}×</span>` : ""}
+            ${labelChips(f.labels)}
+            ${(f.labels || []).length ? "" :
+              `<span class="chip quiet" title="No label claims this entity type">unlabelled</span>`}
+          </span>
+          <span class="where">line ${f.line || "?"} · <span class="prev">${esc(f.preview)}</span></span>
+        </div>`).join("") + `</div>`);
+    }
+  };
+
+  folderRow("", 0);
+  host.innerHTML = out.join("");
+}
+
+function drawList() {
+  const rows = ALL.filter(matches);
+  document.getElementById("rows").innerHTML = rows.map(f => `
+    <tr><td><span class="chip ${esc(f.severity)}"><span class="dot"></span>${esc(f.severity)}</span></td>
+      <td><b>${esc(f.name || f.entity_type)}</b>
+        <div class="muted" style="font-size:11.5px">${esc(f.kind)}${
+          f.occurrences > 1 ? ` · ${f.occurrences}×` : ""}</div></td>
+      <td>${labelChips(f.labels) || '<span class="chip quiet">unlabelled</span>'}</td>
+      <td class="mono" style="font-size:12px">${esc(f.file)}</td>
+      <td>${f.line || ""}</td>
+      <td class="mono" style="font-size:12px">${esc(f.preview)}</td></tr>`).join("");
+  const e = document.getElementById("list-empty");
+  e.hidden = rows.length > 0;
+  e.innerHTML = ALL.length ? `<div class="big">Nothing matches that filter</div>`
+                           : `<div class="big">No findings in this scan</div>`;
+}
+
+function draw() {
+  document.getElementById("view-tree").hidden = VIEW !== "tree";
+  document.getElementById("view-list").hidden = VIEW !== "list";
+  for (const b of [["tab-tree", "tree"], ["tab-list", "list"]])
+    document.getElementById(b[0]).classList.toggle("primary", VIEW === b[1]);
+  const shown = ALL.filter(matches).length;
+  document.getElementById("count").textContent =
+    `${shown} of ${ALL.length} finding(s)`;
+  VIEW === "tree" ? drawTree() : drawList();
+}
+
+document.getElementById("tree").addEventListener("click", e => {
+  const node = e.target.closest(".tnode");
+  if (!node) return;
+  const key = node.dataset.file ? "f:" + node.dataset.file : node.dataset.folder;
+  if (key === undefined) return;
+  OPEN.has(key) ? OPEN.delete(key) : OPEN.add(key);
+  drawTree();
+});
+
+document.getElementById("expand").addEventListener("click", () => {
+  if (!TREE) return;
+  const all = Object.keys(TREE.folders);
+  // Collapse when everything is already open, so one button does both.
+  if (all.every(p => OPEN.has(p))) OPEN = new Set([""]);
+  else for (const p of all) OPEN.add(p);
+  drawTree();
+});
+
+for (const [id, view] of [["tab-tree", "tree"], ["tab-list", "list"]])
+  document.getElementById(id).addEventListener("click", () => { VIEW = view; draw(); });
 for (const id of ["f-sev", "f-kind", "f-q"])
   document.getElementById(id).addEventListener("input", draw);
+
 load();
 </script>
 </body>

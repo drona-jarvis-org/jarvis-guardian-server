@@ -230,3 +230,57 @@ async def get_job(job_id: str) -> dict | None:
             f"ORDER BY created_at", (job_id,))
         job["scans"] = [dict(r) for r in await cur.fetchall()]
     return job
+
+
+# ── The file inventory ──────────────────────────────────────────────────────
+# Findings say what was found. These rows say what was looked at, which is
+# the only way a report can tell "nothing in this folder" apart from
+# "nothing in this folder could be read".
+
+async def add_files(scan_id: str, files: list[dict]) -> int:
+    """Record the files a batch covered. One executemany, like findings."""
+    if not files:
+        return 0
+    rows = [
+        (scan_id, str(f.get("file", ""))[:1024], int(f.get("bytes") or 0),
+         bool(f.get("extracted")), bool(f.get("ocr")),
+         bool(f.get("readable", True)), str(f.get("note", ""))[:200])
+        for f in files if f.get("file")
+    ]
+    if not rows:
+        return 0
+    async with connect() as db:
+        # A batch can be retried after a timeout; the primary key makes that
+        # idempotent instead of doubling every count on the report.
+        await db.executemany(
+            "INSERT INTO security_scan_files (scan_id, file, bytes, "
+            "extracted, ocr, readable, note) VALUES (?,?,?,?,?,?,?) "
+            "ON CONFLICT (scan_id, file) DO UPDATE SET "
+            "bytes=EXCLUDED.bytes, extracted=EXCLUDED.extracted, "
+            "ocr=EXCLUDED.ocr, readable=EXCLUDED.readable, "
+            "note=EXCLUDED.note", rows)
+        await db.commit()
+    return len(rows)
+
+
+async def get_files(scan_id: str, limit: int = 50000) -> list[dict]:
+    async with connect() as db:
+        cur = await db.execute(
+            "SELECT file, bytes, extracted, ocr, readable, note "
+            "FROM security_scan_files WHERE scan_id=? ORDER BY file LIMIT ?",
+            (scan_id, limit))
+        return [dict(r) for r in await cur.fetchall()]
+
+
+async def file_stats(scan_id: str) -> dict:
+    """How many files were seen, extracted, OCR'd and unreadable."""
+    async with connect() as db:
+        cur = await db.execute(
+            "SELECT COUNT(*) AS files, "
+            "       COUNT(*) FILTER (WHERE extracted) AS extracted, "
+            "       COUNT(*) FILTER (WHERE ocr) AS ocr, "
+            "       COUNT(*) FILTER (WHERE NOT readable) AS unreadable "
+            "FROM security_scan_files WHERE scan_id=?", (scan_id,))
+        row = await cur.fetchone()
+    return dict(row) if row else {"files": 0, "extracted": 0, "ocr": 0,
+                                  "unreadable": 0}
