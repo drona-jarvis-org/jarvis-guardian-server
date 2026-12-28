@@ -13,6 +13,15 @@
     <span class="logo" aria-hidden="true">◆</span>
     <span>Jarvis&nbsp;Guardian</span>
   </div>
+  <nav class="navlinks">
+    <a class="navlink" href="/">Dashboard</a>
+    <a class="navlink is-active" href="/entities">Entities</a>
+    <a class="navlink" href="/security-scans">Security scans</a>
+    <a class="navlink" href="/labels">Labels</a>
+  </nav>
+  <span class="sep" aria-hidden="true"></span>
+  <!-- These are views of this page, not other pages. Kept visibly apart
+       from the nav above for exactly that reason. -->
   <nav class="tabs" role="tablist">
     <button class="tab is-active" data-view="entities" role="tab">Entities</button>
     <button class="tab" data-view="scan"     role="tab">Scan console</button>
@@ -21,10 +30,6 @@
   <div class="auth">
     <span id="mode-pill" class="pill pill--muted" title="Detection mode">…</span>
     <span id="who" class="pill pill--muted" title="Signed in as">…</span>
-    <!-- Labels group these entities into what the organisation calls
-         sensitive; the two pages are read together, so link them. -->
-    <a href="/labels" class="btn btn--ghost">Labels</a>
-    <a href="/" class="btn btn--ghost">Dashboard</a>
   </div>
 </header>
 

@@ -258,11 +258,15 @@ table.data tbody tr:hover { background: var(--surface-2); }
 .tnode .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tnode.is-file .nm { font-family: var(--mono); font-size: 12.5px; }
 .tnode .counts { display: flex; gap: 5px; align-items: center; }
-.tnode .meter {
-  width: 84px; height: 5px; border-radius: 999px;
+/* Progress / proportion bar. Shared: the tree's sensitive-file ratio and a
+   repository job's completion are the same shape. */
+.meter {
+  height: 7px; border-radius: 999px;
   background: var(--surface-3); overflow: hidden; flex: none;
 }
-.tnode .meter > i { display: block; height: 100%; background: var(--critical); }
+.meter > i { display: block; height: 100%; background: var(--brand); transition: width .4s ease; }
+.tnode .meter { width: 84px; height: 5px; }
+.tnode .meter > i { background: var(--critical); }
 .tnode.clean .nm { color: var(--text-dim); }
 
 .findings-in-file { padding: 2px 14px 12px 46px; background: var(--surface-2); }

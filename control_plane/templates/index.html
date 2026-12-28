@@ -50,6 +50,19 @@
   .badge-let-go   { background:rgba(148,163,184,0.12); color:#4b5563; border:1px solid rgba(148,163,184,0.20); }
   .badge-allow    { background:rgba(74,222,128,0.12);  color:#16a34a; border:1px solid rgba(74,222,128,0.22); }
 
+  /* Top-level nav — the four pages of the portal. Text links, not buttons:
+     eight labelled buttons in one row is what broke this header, and a row
+     of buttons gives no sense of which page you are on. */
+  .navlink {
+    padding:.3rem .7rem; border-radius:9px; font-size:.875rem; font-weight:500;
+    color:var(--text-faint); white-space:nowrap; transition:background .15s, color .15s;
+  }
+  .navlink:hover { color:var(--text); background:rgba(17,24,39,.05); }
+  .navlink.is-on { color:var(--brand-2); background:rgba(109,90,230,.10); }
+
+  /* Everything in the header keeps its label on one line. */
+  header .hdr-item { white-space:nowrap; flex:0 0 auto; }
+
   /* Tab bar — solid black active pill */
   .tab-active   { background:#111827; color:#ffffff; box-shadow:0 1px 2px rgba(17,24,39,0.15); }
   .tab-inactive { color:var(--text-faint); }
@@ -77,9 +90,13 @@
 <body x-data="app()" x-init="init()" x-cloak>
 
 <!-- ── Header ──────────────────────────────────────────────────────────── -->
-<header class="px-6 py-3.5 flex items-center justify-between sticky top-0 z-30"
+<!-- Header and tab bar stick together: the header wraps on a narrow
+     window, so its height is not a constant to offset against. -->
+<div class="sticky top-0 z-30">
+<header class="px-6 py-3 flex items-center gap-4 flex-wrap"
   style="background:rgba(255,255,255,0.82); backdrop-filter:blur(12px); border-bottom:1px solid var(--border);">
-  <div class="flex items-center gap-3">
+
+  <a href="/" class="flex items-center gap-2.5 hdr-item">
     <div class="w-9 h-9 rounded-xl flex items-center justify-center shadow-lg"
       style="background:linear-gradient(135deg,#6d5ae6,#5b4bd6); box-shadow:0 6px 18px -6px rgba(99,102,241,0.7)">
       <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -87,76 +104,61 @@
           d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
       </svg>
     </div>
-    <div class="flex items-baseline gap-2.5">
-      <span class="font-bold text-[#111827] text-lg tracking-tight">Jarvis Guardian</span>
-      <span class="text-xs px-2 py-0.5 rounded-full" style="background:rgba(129,140,248,0.12);color:var(--brand-3);border:1px solid rgba(129,140,248,0.22);">Security Dashboard</span>
-    </div>
-  </div>
-  <div class="flex items-center gap-3">
-    <div class="text-xs text-[var(--text-faint)] hidden sm:flex items-center gap-1.5">
+    <span class="font-bold text-[#111827] text-lg tracking-tight">Jarvis&nbsp;Guardian</span>
+  </a>
+
+  <!-- The portal's four pages. Identical markup on every page, so the nav
+       never moves under you and the current page is always obvious. -->
+  <nav class="flex items-center gap-0.5 hdr-item">
+    <a href="/" class="navlink is-on">Dashboard</a>
+    <a href="/entities" class="navlink">Entities</a>
+    <a href="/security-scans" class="navlink">Security scans</a>
+    <a href="/labels" class="navlink">Labels</a>
+  </nav>
+
+  <div class="flex-1 min-w-0"></div>
+
+  <div class="flex items-center gap-2.5 hdr-item">
+    <div class="text-xs text-[var(--text-faint)] hidden lg:flex items-center gap-1.5 mr-1">
       <span class="w-1.5 h-1.5 rounded-full" :class="loading ? 'bg-amber-400 animate-pulse' : 'bg-emerald-400'"></span>
       <span x-text="'Updated ' + lastRefresh"></span>
     </div>
-    <button @click="loadAll()"
-      class="px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-2 transition"
+
+    <button @click="loadAll()" title="Refresh"
+      class="px-2.5 py-1.5 rounded-lg text-sm font-medium flex items-center gap-2 transition"
       style="background:var(--surface-2); border:1px solid var(--border);"
       :class="loading ? 'opacity-50 cursor-wait' : 'hover:border-indigo-500 hover:text-[#5b4bd6]'">
       <svg class="w-4 h-4" :class="loading ? 'animate-spin' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
       </svg>
-      Refresh
+      <span class="hidden xl:inline">Refresh</span>
     </button>
-    <!-- Entity definitions: what the scanner looks for. Its own page rather
-         than a tab, because it is a different job from watching traffic. -->
-    <a href="/entities"
-      class="px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-2 transition"
-      style="background:var(--surface-2); border:1px solid var(--border);">
-      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h10"/></svg>
-      Entities
-    </a>
-    <!-- Project and repository scans. Its own page for the same reason as
-         Entities: a point-in-time audit is a different job from watching
-         traffic, and its reports are shared outside the dashboard. -->
-    <a href="/security-scans"
-      class="px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-2 transition"
-      style="background:var(--surface-2); border:1px solid var(--border);">
-      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4M12 3l7 4v5c0 4.4-3 8.3-7 9-4-.7-7-4.6-7-9V7l7-4z"/></svg>
-      Security scans
-    </a>
-    <!-- Labels: the vocabulary every scan report is graded in. Next to
-         Security scans because that is where their effect is visible. -->
-    <a href="/labels"
-      class="px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-2 transition"
-      style="background:var(--surface-2); border:1px solid var(--border);">
-      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M3 7v4.6c0 .5.2 1 .6 1.4l7.4 7.4a2 2 0 002.8 0l4.6-4.6a2 2 0 000-2.8l-7.4-7.4A2 2 0 009.6 5H5a2 2 0 00-2 2z"/></svg>
-      Labels
-    </a>
+
     <a href="/download"
       class="px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-2 transition text-white hover:opacity-90"
       style="background:linear-gradient(135deg,#5b4bd6,#6d5ae6);">
       <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/></svg>
       Get the app
     </a>
-    <!-- Current user + logout -->
-    <div class="flex items-center gap-2.5 ml-1">
-      <div class="flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full text-sm" style="background:var(--surface-2);border:1px solid var(--border);">
-        <div class="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold text-white"
-          style="background:linear-gradient(135deg,#6d5ae6,#5b4bd6);" x-text="(currentUser.username||'?')[0].toUpperCase()"></div>
-        <span class="text-[var(--text-dim)]" x-text="currentUser.username || '...'"></span>
-        <span x-show="currentUser.role==='admin'"
-          class="px-1.5 py-0.5 rounded text-[0.65rem] font-semibold uppercase tracking-wide" style="background:rgba(129,140,248,0.15);color:var(--brand-3);">admin</span>
-      </div>
-      <button @click="doLogout()"
-        class="px-3 py-1.5 rounded-lg text-sm font-medium text-[var(--text-faint)] hover:text-red-600 transition"
-        style="background:var(--surface-2);border:1px solid var(--border);">
-        Sign out
-      </button>
+
+    <div class="flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full text-sm" style="background:var(--surface-2);border:1px solid var(--border);">
+      <div class="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold text-white"
+        style="background:linear-gradient(135deg,#6d5ae6,#5b4bd6);" x-text="(currentUser.username||'?')[0].toUpperCase()"></div>
+      <span class="text-[var(--text-dim)]" x-text="currentUser.username || '...'"></span>
+      <span x-show="currentUser.role==='admin'"
+        class="px-1.5 py-0.5 rounded text-[0.65rem] font-semibold uppercase tracking-wide" style="background:rgba(129,140,248,0.15);color:var(--brand-3);">admin</span>
     </div>
+
+    <button @click="doLogout()"
+      class="px-3 py-1.5 rounded-lg text-sm font-medium text-[var(--text-faint)] hover:text-red-600 transition"
+      style="background:var(--surface-2);border:1px solid var(--border);">
+      Sign out
+    </button>
   </div>
 </header>
 
 <!-- ── Tab bar ──────────────────────────────────────────────────────────── -->
-<nav class="px-6 flex gap-1.5 py-2 sticky top-[61px] z-20"
+<nav class="px-6 flex gap-1.5 py-2"
   style="background:rgba(255,255,255,0.82); backdrop-filter:blur(12px); border-bottom:1px solid var(--border);">
   <template x-for="t in tabs" :key="t.id">
     <button @click="selectTab(t.id)"
@@ -167,6 +169,7 @@
     </button>
   </template>
 </nav>
+</div>
 
 <main class="p-6 max-w-7xl mx-auto">
 

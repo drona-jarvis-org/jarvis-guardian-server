@@ -4,39 +4,41 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Repository scan job — Jarvis Guardian</title>
-<link rel="stylesheet" href="/static/css/entities.css">
-<style>
-  table{width:100%;border-collapse:collapse;margin-top:16px;font-size:13px}
-  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line,#30363d)}
-  th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;opacity:.6}
-  .pillc{display:inline-block;padding:2px 7px;border-radius:999px;font-size:11px;
-         font-weight:650;margin-right:4px}
-  .c-critical{background:#5c1a1a;color:#ffc9c9}
-  .c-high{background:#5c3a16;color:#ffd8a8}
-  .c-medium{background:#5c5116;color:#ffec99}
-  .bar{height:8px;border-radius:999px;background:#30363d;overflow:hidden;margin:14px 0}
-  .bar i{display:block;height:100%;background:#2f81f7;transition:width .4s}
-  .st{font-size:11px;text-transform:uppercase;opacity:.7}
-  .err{color:#ff8787;font-size:12px}
-</style>
+<!-- portal.css, like every other scan page. This page used to carry its own
+     hardcoded dark palette, which looked like a different product. -->
+<link rel="stylesheet" href="/static/css/portal.css">
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="logo" aria-hidden="true">◆</span>
-    <span>Jarvis&nbsp;Guardian</span></div>
-  <nav class="tabs"><button class="tab is-active">Repository scan</button></nav>
-  <div class="auth"><a href="/security-scans" class="btn btn--ghost">All scans</a>
-    <a href="/" class="btn btn--ghost">Dashboard</a></div>
+  <div class="brand"><span class="logo" aria-hidden="true">◆</span><span>Jarvis&nbsp;Guardian</span></div>
+  <nav class="navlinks">
+    <a class="navlink" href="/">Dashboard</a>
+    <a class="navlink" href="/entities">Entities</a>
+    <a class="navlink is-active" href="/security-scans">Security scans</a>
+    <a class="navlink" href="/labels">Labels</a>
+  </nav>
+  <div class="right"><a class="btn sm" href="/security-scans">All scans</a></div>
 </header>
 
-<main style="padding:0 24px 60px">
-  <h1 id="title" style="margin:22px 0 2px;font-size:20px">Repository scan</h1>
-  <div id="sub" class="muted" style="font-size:13px"></div>
-  <div class="bar"><i id="bar" style="width:0%"></i></div>
-  <div id="prog" class="muted" style="font-size:13px"></div>
-  <div id="err" class="err"></div>
-  <table><thead><tr><th>Repository</th><th>Findings</th><th>Files</th>
-    <th>Status</th></tr></thead><tbody id="rows"></tbody></table>
+<main>
+  <div class="page-head">
+    <h1 id="title">Repository scan</h1>
+    <p id="sub"></p>
+  </div>
+
+  <div id="err" class="notice bad" style="display:none"></div>
+
+  <div class="card" style="margin-bottom:14px">
+    <div class="meter" style="margin:2px 0 10px"><i id="bar" style="width:0%"></i></div>
+    <div id="prog" class="muted" style="font-size:13px"></div>
+  </div>
+
+  <div class="card flush">
+    <table class="data">
+      <thead><tr><th>Repository</th><th>Findings</th><th>Files</th><th>Status</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
 </main>
 
 <script src="/static/js/security_job.js" defer></script>

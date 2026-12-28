@@ -20,13 +20,15 @@ async function load() {
   document.getElementById("bar").style.width = pct + "%";
   document.getElementById("prog").textContent =
     `${job.completed} of ${job.total || "?"} repositories · ${job.status}`;
-  if (job.error) document.getElementById("err").textContent = job.error;
+  const err = document.getElementById("err");
+  if (job.error) { err.textContent = job.error; err.style.display = ""; }
+  else { err.style.display = "none"; }
 
   document.getElementById("rows").innerHTML = (job.scans || []).map(s => `
     <tr><td><a href="/security-scan/${esc(s.id)}">${esc(s.repo_name || s.id)}</a></td>
       <td id="f-${esc(s.id)}" class="muted">—</td>
       <td>${s.files_scanned}</td>
-      <td class="st">${esc(s.status)}${s.error ? ` — <span class="err">${esc(s.error)}</span>` : ""}</td>
+      <td><span class="chip ${s.status === "done" ? "ok" : s.status === "failed" ? "critical" : "quiet"}"><span class="dot"></span>${esc(s.status)}</span>${s.error ? ` <span class="muted">— ${esc(s.error)}</span>` : ""}</td>
     </tr>`).join("");
 
   if (job.status === "running") setTimeout(load, 3000);
