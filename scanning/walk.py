@@ -155,7 +155,7 @@ def _default_severity(entity_type: str) -> tuple[str, str]:
 
 def scan_text(rel: str, text: str, *, detect_entities=None,
               classify=None, include_values: bool = False,
-              extracted: bool = False) -> list[dict]:
+              extracted: bool = False, on_detect_error=None) -> list[dict]:
     """Findings for one file: secrets always, entities when asked.
 
     `classify(entity_type) -> (severity, category)` supplies the grading.
@@ -168,6 +168,14 @@ def scan_text(rel: str, text: str, *, detect_entities=None,
     this flag a contract full of PAN numbers is extracted, handed over, and
     then skipped by the gate that was written to keep names out of `.ico`
     files.
+
+    `on_detect_error(rel, exc)` is called when entity detection raises. A
+    caller that passes one is saying it needs to know, because the file was
+    NOT scanned for sensitive data and must not be reported as clean -- a
+    cold or unreachable engine is otherwise indistinguishable from a file
+    with nothing in it, and only one of those should reassure anybody.
+    Without a callback the failure is logged and the secrets stand, which is
+    what a local CLI wants.
     """
     classify = classify or _default_severity
     findings: list[dict] = []
@@ -182,6 +190,8 @@ def scan_text(rel: str, text: str, *, detect_entities=None,
         hits = detect_entities(text) or []
     except Exception as exc:
         log.warning("entity detection failed for %s: %s", rel, exc)
+        if on_detect_error is not None:
+            on_detect_error(rel, exc)
         return findings
 
     # Group by type so a file with 200 emails is one finding with a count,

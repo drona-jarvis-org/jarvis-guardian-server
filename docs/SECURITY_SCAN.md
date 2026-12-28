@@ -106,7 +106,14 @@ three different things apart:
 
 That last one matters more than it looks. A folder reporting zero findings
 because four PDFs failed to extract is not a clean folder, and a scan cannot
-clear a file it never saw. The report says so, in the tree and in a banner.
+clear a file it never saw. The report says so, in the tree and in a banner,
+and the agent repeats it under its own summary.
+
+**Unreadable covers a file detection never examined, too**, not only one
+Tika could not open. If the engine is cold, slow or unreachable the secret
+patterns still run -- those are local regex -- but nothing has looked for
+sensitive data, and that file is reported as not scanned rather than as
+clean. The first scan after a restart is the usual way to meet this.
 
 Findings are graded by [sensitivity labels](LABELS.md); a finding no label
 claims is shown as **unlabelled** rather than guessed at.

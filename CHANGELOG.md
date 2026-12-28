@@ -67,6 +67,22 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   only ran on `PROSE_SUFFIXES`, and `.docx` is not one — so Tika extracted a
   contract, handed it over, and the gate dropped it. The report showed the
   document as extracted with zero findings.
+- **A file the engine never examined was reported as clean.** When entity
+  detection raised -- a cold, slow or unreachable engine -- the failure was
+  logged and the file was recorded as scanned with no findings. A folder of
+  PAN and Aadhaar numbers reported "No secrets or sensitive data found";
+  the same scan run again found eleven. Such a file is now reported as not
+  scanned, in the report and in the agent's summary, and the agent's file
+  count no longer drops the files it could not read.
+- **A deploy that changed only CSS or JS was invisible.** Static assets went
+  out with no `Cache-Control` at all, so a browser kept the previous
+  release's stylesheets and scripts and ran them against the new release's
+  markup. They are now sent `no-cache` and their URLs carry a version
+  derived from the assets themselves.
+- **The dashboard header broke its own labels.** Eight buttons in one
+  unwrapped row; past the available width the browser wrapped the text
+  inside them, so "Get the app" rendered on three lines. The four
+  destinations are one nav group now, identical on every page.
 - **The scan pages' JavaScript was blocked by our own CSP.** They shipped
   their code in inline `<script>` blocks against a `script-src 'self'
   'unsafe-eval'` policy, so the browser refused to run any of it and the

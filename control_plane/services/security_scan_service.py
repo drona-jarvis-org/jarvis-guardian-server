@@ -148,16 +148,33 @@ async def ingest_batch(scan_id: str, files: list[dict], *,
         content = f.get("content") or ""
         if not path or not content:
             return []
+
+        def failed(_rel: str, exc: Exception) -> None:
+            # The engine was unreachable, cold or slow. Secrets still stand
+            # -- those are pure regex -- but this file was NOT examined for
+            # sensitive data, and recording it as scanned would publish a
+            # clean verdict nobody earned. A cold engine on the first scan
+            # after a restart is the common case, and it is silent.
+            f["detect_failed"] = type(exc).__name__
+
         return walk.scan_text(path, content,
                               detect_entities=detect_entities,
                               classify=scan_support.classify,
-                              extracted=bool(f.get("extracted")))
+                              extracted=bool(f.get("extracted")),
+                              on_detect_error=failed)
 
     inventory: list[dict] = []
     with ThreadPoolExecutor(max_workers=max(1, n),
                             thread_name_prefix="secscan") as pool:
         for f, res in zip(files, pool.map(one, files), strict=True):
-            readable = bool(f.get("content"))
+            why = str(f.get("detect_failed") or "")
+            note = str(f.get("note") or "")
+            # Read but not examined is not scanned. Counting it as scanned
+            # is how a report comes to call a folder clean on the strength
+            # of an engine that never answered.
+            readable = bool(f.get("content")) and not why
+            if why and not note:
+                note = "not scanned for sensitive data: detection unavailable"
             if readable:
                 scanned += 1
             else:
@@ -169,7 +186,7 @@ async def ingest_batch(scan_id: str, files: list[dict], *,
                 "extracted": bool(f.get("extracted")),
                 "ocr": bool(f.get("ocr")),
                 "readable": readable,
-                "note": str(f.get("note") or ""),
+                "note": note,
             })
 
     written = await secscan_repo.add_findings(scan_id, findings)

@@ -275,3 +275,73 @@ def test_source_files_are_unaffected():
                                {"type": "email_address", "value": "a@example.com",
                                 "start": 0}])
     assert [f["type"] for f in found] == ["email_address"]
+
+
+# ── a file detection never examined is not a clean file ─────────────────────
+# Found end to end: the first scan after a restart hit a cold engine, every
+# detect_entities call raised, scan_text logged a warning and returned the
+# secrets, and the report published "No sensitive data found" over a folder
+# of PAN and Aadhaar numbers. Re-running it warm found eleven.
+
+def test_scan_text_reports_a_detection_failure_to_a_caller_that_asks():
+    from scanning import walk
+
+    seen = []
+
+    def boom(_text):
+        raise RuntimeError("engine is cold")
+
+    out = walk.scan_text("notes.txt", "Ravi Menon, PAN ABCDE1234F",
+                         detect_entities=boom,
+                         on_detect_error=lambda rel, exc: seen.append((rel, type(exc))))
+    assert seen == [("notes.txt", RuntimeError)]
+    assert out == []  # no secrets in that text, and no invented entities
+
+
+def test_scan_text_without_a_callback_still_swallows_it():
+    """A local CLI wants the secrets it did find, not a traceback."""
+    from scanning import walk
+
+    def boom(_text):
+        raise RuntimeError("engine is cold")
+
+    aws = "AKIA" + "IOSFODNN7EXAMPLE"
+    out = walk.scan_text("conf.py", f'key = "{aws}"', detect_entities=boom)
+    assert [f["kind"] for f in out] == ["secret"]
+
+
+def test_a_file_detection_failed_on_is_not_counted_as_scanned(monkeypatch):
+    """The inventory is what the report calls clean. It must not include a
+    file the engine never looked at."""
+    import asyncio
+
+    from control_plane.services import security_scan_service as svc
+
+    captured = {}
+
+    async def fake_add_findings(_scan, findings):
+        return len(findings)
+
+    async def fake_add_files(_scan, inventory):
+        captured["inv"] = inventory
+
+    async def fake_bump(_scan, **kw):
+        captured["bump"] = kw
+
+    monkeypatch.setattr(svc.secscan_repo, "add_findings", fake_add_findings)
+    monkeypatch.setattr(svc.secscan_repo, "add_files", fake_add_files)
+    monkeypatch.setattr(svc.secscan_repo, "bump_progress", fake_bump)
+    monkeypatch.setattr(svc.scan_support, "classify", lambda t: ("high", "pii"))
+
+    def boom(_text):
+        raise RuntimeError("engine is cold")
+
+    out = asyncio.run(svc.ingest_batch(
+        "scan_x",
+        [{"path": "finance/clients.csv", "content": "Ravi Menon ABCDE1234F"}],
+        detect_entities=boom, workers=1))
+
+    row = captured["inv"][0]
+    assert row["readable"] is False
+    assert "detection unavailable" in row["note"]
+    assert out["files"] == 0 and out["skipped"] == 1
