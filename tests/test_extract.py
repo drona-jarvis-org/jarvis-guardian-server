@@ -232,3 +232,46 @@ def test_a_batch_of_only_text_never_calls_tika(monkeypatch):
     monkeypatch.setattr(svc.extract, "extract_many", boom)
     files = [{"path": "a.py", "content": "x = 1", "encoding": "text"}]
     assert _run(svc._extract_documents(files)) == files
+
+
+# ── Extracted text has to reach the detectors ───────────────────────────────
+
+def test_extracted_text_is_entity_scanned_despite_its_suffix():
+    """Regression. Tika turns a .docx into text, and then the suffix gate --
+    written to keep people's names out of .ico files -- threw it away. The
+    scan reported the document as extracted and clean, which is the worst
+    of both: the work was done and the answer was wrong."""
+    from scanning import walk
+
+    seen = []
+
+    def detect(text):
+        seen.append(text)
+        return [{"type": "in_pan", "value": "ABCDE1234F", "start": 0}]
+
+    found = walk.scan_text("docs/onboarding.docx", "PAN: ABCDE1234F",
+                           detect_entities=detect, extracted=True)
+    assert seen, "the extracted text never reached entity detection"
+    assert [f["type"] for f in found] == ["in_pan"]
+
+
+def test_an_unextracted_binary_suffix_is_still_gated():
+    """The gate itself stays: a name found in an .ico is a false positive by
+    construction, and nothing extracted it."""
+    from scanning import walk
+
+    found = walk.scan_text("img/logo.ico", "Priya Sharma",
+                           detect_entities=lambda t: [
+                               {"type": "person", "value": "Priya", "start": 0}],
+                           extracted=False)
+    assert found == []
+
+
+def test_source_files_are_unaffected():
+    from scanning import walk
+
+    found = walk.scan_text("src/app.py", "email = 'a@example.com'",
+                           detect_entities=lambda t: [
+                               {"type": "email_address", "value": "a@example.com",
+                                "start": 0}])
+    assert [f["type"] for f in found] == ["email_address"]

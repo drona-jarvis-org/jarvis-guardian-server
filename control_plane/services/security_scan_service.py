@@ -150,7 +150,8 @@ async def ingest_batch(scan_id: str, files: list[dict], *,
             return []
         return walk.scan_text(path, content,
                               detect_entities=detect_entities,
-                              classify=scan_support.classify)
+                              classify=scan_support.classify,
+                              extracted=bool(f.get("extracted")))
 
     inventory: list[dict] = []
     with ThreadPoolExecutor(max_workers=max(1, n),

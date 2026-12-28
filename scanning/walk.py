@@ -154,19 +154,28 @@ def _default_severity(entity_type: str) -> tuple[str, str]:
 
 
 def scan_text(rel: str, text: str, *, detect_entities=None,
-              classify=None, include_values: bool = False) -> list[dict]:
+              classify=None, include_values: bool = False,
+              extracted: bool = False) -> list[dict]:
     """Findings for one file: secrets always, entities when asked.
 
     `classify(entity_type) -> (severity, category)` supplies the grading.
     Injected rather than imported because the two tiers get it from
     different places; without one everything grades medium / pii.
+
+    `extracted` says the text did not come from the file's own bytes -- Tika
+    read it out of a PDF, a spreadsheet or an image. The suffix is then
+    meaningless as a signal: `.docx` is not in PROSE_SUFFIXES, so without
+    this flag a contract full of PAN numbers is extracted, handed over, and
+    then skipped by the gate that was written to keep names out of `.ico`
+    files.
     """
     classify = classify or _default_severity
     findings: list[dict] = []
     for f in secret_bank.scan(text):
         findings.append({**f, "file": rel})
 
-    if detect_entities is None or Path(rel).suffix.lower() not in PROSE_SUFFIXES:
+    prose = extracted or Path(rel).suffix.lower() in PROSE_SUFFIXES
+    if detect_entities is None or not prose:
         return findings
 
     try:
