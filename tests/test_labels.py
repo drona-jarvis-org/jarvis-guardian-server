@@ -305,3 +305,31 @@ def test_a_revalidated_asset_answers_304():
     again = c.get("/static/css/portal.css",
                   headers={"If-None-Match": first.headers["etag"]})
     assert again.status_code == 304
+
+
+def test_pages_stamp_their_static_urls():
+    """A browser that cached an asset before no-cache existed never asks
+    again -- it just serves it. A changed URL is a different resource."""
+    import re as _re
+
+    from control_plane.main import _asset_stamp, _page
+
+    html = _page("labels.html")
+    stamp = _asset_stamp()
+    urls = _re.findall(r'(?:href|src)="(/static/[^"]+)"', html)
+    assert urls, "the labels page should reference static assets"
+    assert all(u.endswith(f"?v={stamp}") for u in urls), urls
+
+
+def test_the_stamp_moves_when_an_asset_changes(tmp_path, monkeypatch):
+    import control_plane.main as m
+
+    monkeypatch.setattr(m, "_STATIC_DIR", tmp_path)
+    m._asset_stamp.cache_clear()
+    (tmp_path / "a.css").write_text("a{}")
+    first = m._asset_stamp()
+
+    m._asset_stamp.cache_clear()
+    (tmp_path / "a.css").write_text("a{color:red}")
+    assert m._asset_stamp() != first
+    m._asset_stamp.cache_clear()

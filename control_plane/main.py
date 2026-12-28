@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import re
 from contextlib import asynccontextmanager
+from functools import lru_cache
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -58,6 +59,27 @@ class _RevalidatingStatic(StaticFiles):
         return resp
 
 
+# Every /static URL a template asks for is stamped with this. It is derived
+# from the newest file under static/, so it changes exactly when the assets
+# do and is recomputed on each start -- which is each deploy.
+#
+# no-cache on the responses already fixes this going forward, but it cannot
+# reach a copy a browser cached BEFORE that header existed: such a copy has
+# a heuristic lifetime and is served without ever asking. A changed URL is
+# a different resource, so there is nothing stale to serve.
+_STATIC_URL = re.compile(r"""(?<=["'])(/static/[^"'?#]+)(?=["'])""")
+
+
+@lru_cache(maxsize=1)
+def _asset_stamp() -> str:
+    try:
+        newest = max((f.stat().st_mtime_ns for f in _STATIC_DIR.rglob("*") if f.is_file()),
+                     default=0)
+    except OSError:
+        return settings.app_version
+    return f"{newest:x}"[-10:]
+
+
 def _page(name: str) -> str:
     """A template, with any block belonging to a switched-off feature
     removed before the browser ever sees it.
@@ -69,8 +91,9 @@ def _page(name: str) -> str:
     """
     html = (_TPL_DIR / name).read_text(encoding="utf-8")
     flags = {"repo_scan": settings.repo_scan_enabled}
-    return _FEATURE_BLOCK.sub(
+    html = _FEATURE_BLOCK.sub(
         lambda m: m.group(0) if flags.get(m.group(1), False) else "", html)
+    return _STATIC_URL.sub(rf"\1?v={_asset_stamp()}", html)
 
 
 # Served on every response.
