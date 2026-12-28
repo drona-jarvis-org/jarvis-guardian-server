@@ -277,3 +277,54 @@ def test_the_handler_tolerates_the_missing_button():
     does not die before it reaches `load()`."""
     html = _render("security_scans.html", repo_scan=True)
     assert 'getElementById("go")?.addEventListener' in html
+
+
+# ── Starting a scan ─────────────────────────────────────────────────────────
+
+def test_an_identified_agent_can_start_a_scan(monkeypatch):
+    """Regression: the username was popped from **meta inside an `or`, so
+    the pop was short-circuited exactly when the caller WAS identified.
+    Every signed-in agent scan died with "multiple values for keyword
+    argument 'username'"; anonymous ones were fine, which is why it was not
+    caught until an agent ran end to end."""
+    import asyncio
+
+    from control_plane.services import security_scan_service as svc
+
+    seen = {}
+
+    async def fake_create(scan_id, **kw):
+        seen.update(kw)
+        return scan_id
+
+    monkeypatch.setattr(svc.secscan_repo, "create_scan", fake_create)
+    scan_id = asyncio.run(svc.start(
+        source="agent",
+        user={"user_id": 7, "username": "admin", "email": "a@example.com"},
+        username="whoever-the-agent-said", email="agent@example.com",
+        hostname="laptop", os_name="Darwin"))
+
+    assert scan_id
+    # The session wins over whatever the agent claimed about itself.
+    assert seen["username"] == "admin"
+    assert seen["email"] == "a@example.com"
+    assert seen["hostname"] == "laptop"
+
+
+def test_an_anonymous_agent_keeps_the_name_it_claimed(monkeypatch):
+    import asyncio
+
+    from control_plane.services import security_scan_service as svc
+
+    seen = {}
+
+    async def fake_create(scan_id, **kw):
+        seen.update(kw)
+        return scan_id
+
+    monkeypatch.setattr(svc.secscan_repo, "create_scan", fake_create)
+    asyncio.run(svc.start(source="agent", user=None,
+                          username="priya", email="p@example.com"))
+    assert seen["username"] == "priya"
+    assert seen["email"] == "p@example.com"
+    assert seen["user_id"] is None

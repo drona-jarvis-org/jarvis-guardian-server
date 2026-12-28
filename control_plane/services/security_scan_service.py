@@ -54,11 +54,18 @@ def report_url(base_url: str, scan_id: str) -> str:
 async def start(*, source: str, user: dict | None = None, **meta) -> str:
     """Open a scan and return its id."""
     scan_id = new_id()
+    # Pop before choosing, not inside the `or`. Written the other way round
+    # the pop is short-circuited exactly when the caller IS identified, so
+    # `username` stays in **meta and create_scan gets it twice -- which is a
+    # TypeError on every scan started by a signed-in agent, and never on an
+    # anonymous one.
+    claimed_username = meta.pop("username", "")
+    claimed_email = meta.pop("email", "")
     await secscan_repo.create_scan(
         scan_id, source=source,
         user_id=(user or {}).get("user_id") or (user or {}).get("id"),
-        username=(user or {}).get("username", "") or meta.pop("username", ""),
-        email=(user or {}).get("email", "") or meta.pop("email", ""),
+        username=(user or {}).get("username", "") or claimed_username,
+        email=(user or {}).get("email", "") or claimed_email,
         **meta)
     return scan_id
 
