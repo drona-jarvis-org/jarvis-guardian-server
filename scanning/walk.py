@@ -256,8 +256,17 @@ def scan_paths(root: str | Path, paths: list[Path], *, detect_entities=None,
             # Same content, different path: re-file the findings.
             return [{**f, "file": rel} for f in cached]
 
+        def detection_failed(_rel: str, exc: Exception) -> None:
+            # Same reason as the batch path: a file detection could not
+            # examine has not been cleared, so it does not count as
+            # scanned and the reason goes in the scan's errors.
+            prog.files_scanned -= 1
+            prog.files_skipped += 1
+            prog.errors.append(f"{rel}: not scanned ({type(exc).__name__})")
+
         found = scan_text(rel, text, detect_entities=detect_entities,
-                          classify=classify, include_values=include_values)
+                          classify=classify, include_values=include_values,
+                          on_detect_error=detection_failed)
         with seen_lock:
             seen.setdefault(digest, found)
         return found

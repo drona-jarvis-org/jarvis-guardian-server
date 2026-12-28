@@ -345,3 +345,53 @@ def test_a_file_detection_failed_on_is_not_counted_as_scanned(monkeypatch):
     assert row["readable"] is False
     assert "detection unavailable" in row["note"]
     assert out["files"] == 0 and out["skipped"] == 1
+
+
+def test_the_detector_raises_rather_than_returning_an_empty_list(monkeypatch):
+    """[] means "nothing in this file". An unreachable engine is not that.
+
+    This is what actually produced the false clean: the callback added for
+    it could never fire, because nothing below ever raised.
+    """
+    import pytest
+
+    from control_plane.services import scan_support
+
+    def boom(_text):
+        raise ConnectionError("engine is cold")
+
+    monkeypatch.setattr(scan_support.guard_client, "sensitivity_scan", boom)
+    with pytest.raises(scan_support.DetectionUnavailable):
+        scan_support.detect_entities("Ravi Menon, PAN ABCDE1234F")
+
+
+def test_an_unreachable_engine_still_reports_secrets():
+    """Degrading the scan was the right instinct; it just has to say so."""
+    from control_plane.services import scan_support
+    from scanning import walk
+
+    def boom(_text):
+        raise scan_support.DetectionUnavailable("cold")
+
+    aws = "AKIA" + "IOSFODNN7EXAMPLE"
+    marked = []
+    out = walk.scan_text("conf.py", f'key = "{aws}"',
+                         detect_entities=boom,
+                         on_detect_error=lambda r, e: marked.append(r))
+    assert [f["kind"] for f in out] == ["secret"]
+    assert marked == ["conf.py"]
+
+
+def test_a_folder_walk_does_not_count_unexaminable_files_as_scanned(tmp_path):
+    """The same hole on the folder-walk path the repo scanner uses."""
+    from scanning import walk
+
+    (tmp_path / "notes.txt").write_text("Ravi Menon, PAN ABCDE1234F")
+
+    def boom(_text):
+        raise ConnectionError("engine is cold")
+
+    _findings, prog = walk.scan_project(tmp_path, detect_entities=boom)
+    assert prog.files_scanned == 0
+    assert prog.files_skipped == 1
+    assert any("not scanned" in e for e in prog.errors)

@@ -67,18 +67,31 @@ def classify(entity_type: str) -> tuple[str, str]:
     return _GRADES.get(entity_type, ("medium", "pii"))
 
 
+class DetectionUnavailable(RuntimeError):
+    """The engine could not be asked, so this file was not examined."""
+
+
 def detect_entities(text: str) -> list[dict]:
     """Entity detection, over HTTP to the engine.
 
-    Returns [] rather than raising if the engine is unreachable: a scan
-    that cannot reach it still reports secrets, which are pure regex and
-    need nothing. Degrading the scan beats failing it.
+    Raises DetectionUnavailable when the engine cannot be reached. It used
+    to return [] instead, on the reasoning that degrading a scan beats
+    failing it -- and the degrading part was right. What was wrong is that
+    [] is the same answer as "there is nothing in this file", so a scan run
+    against a cold engine published a clean verdict over a folder of PAN
+    and Aadhaar numbers. The caller found eleven findings in it a minute
+    later.
+
+    Degrading still happens, one level up: scan_text collects secrets
+    before it calls detection and returns them on this path, so a scan that
+    cannot reach the engine still reports every credential. It just no
+    longer claims to have looked for anything else.
     """
     try:
         res = guard_client.sensitivity_scan(text) or {}
     except Exception as exc:
         log.warning("engine scan failed during project scan: %s", exc)
-        return []
+        raise DetectionUnavailable(str(exc)) from exc
     out: list[dict] = []
     for e in res.get("entities") or []:
         etype = e.get("entity_type") or e.get("type")
