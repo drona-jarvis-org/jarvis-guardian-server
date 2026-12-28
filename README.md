@@ -452,7 +452,7 @@ blocks, with no second detector to keep in step.
 
 ---
 
-## Scanning a project or a repository
+## Scanning a project
 
 Everything above is about data on its way **out**. This is the other half:
 what is already sitting in the code.
@@ -462,9 +462,8 @@ jarvis-guardian --security-scan             # this folder
 jarvis-guardian --security-scan ~/code/api  # another one
 ```
 
-Or from **Security scans** in the dashboard, paste a repository URL — or an
-organisation, group or workspace, to scan every repo under it. GitHub,
-GitLab and Bitbucket are enumerated through their own APIs.
+The report lands under **Security scans** in the dashboard, and the agent
+prints its link.
 
 **Secrets are a separate detector.** The 89 trained entities are PII, PCI
 and PHI — none of them is a credential. A code scan that found a developer's
@@ -491,14 +490,11 @@ live keys would be one more place to steal them from.
 
 A report is addressed three ways — account, email, and the device that
 produced it — so the link the agent prints opens even on a machine that has
-never signed in to the dashboard. Repo-scan tokens are used for the clone and
-never stored, and never put in the URL, where git would write them into
-`.git/config` and print them in errors.
+never signed in to the dashboard.
 
 Speed comes mostly from what is never read: dependency trees, build output,
 binaries and lockfiles are skipped before a file is opened. Byte-identical
-files are scanned once and reported against every path that holds them, which
-on an org scan is most of the shared CI config and licences. See
+files are scanned once and reported against every path that holds them. See
 [SECURITY_SCAN.md](docs/SECURITY_SCAN.md).
 
 ---
@@ -595,7 +591,7 @@ Full detail, including what fails open and what fails closed:
 | [BENCHMARK.md](docs/BENCHMARK.md) | Measured precision/recall/F1, per entity |
 | [ANONYMISATION.md](docs/ANONYMISATION.md) | Surrogate banks, the three strategies, reversibility |
 | [MODELS.md](docs/MODELS.md) | Every model, with Hugging Face links, sizes, CPU/GPU |
-| [SECURITY_SCAN.md](docs/SECURITY_SCAN.md) | Scanning a project or a whole org, and who can read a report |
+| [SECURITY_SCAN.md](docs/SECURITY_SCAN.md) | Scanning a project, and who can read a report |
 | [DEDUP_CACHE.md](docs/DEDUP_CACHE.md) | Answering a repeat scan from its previous verdict |
 | [COMPLIANCE.md](docs/COMPLIANCE.md) | Regulation mapping, and its limits |
 | [DEPLOYMENT.md](docs/DEPLOYMENT.md) | Docker, GPU, air-gapped, scaling, troubleshooting |

@@ -8,6 +8,7 @@ dashboard, and proxies model traffic through the masking gateway.
 from __future__ import annotations
 
 import logging
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -26,6 +27,30 @@ log = logging.getLogger(__name__)
 _PKG_DIR = Path(__file__).resolve().parent
 _TPL_DIR = _PKG_DIR / "templates"
 _STATIC_DIR = _PKG_DIR / "static"
+
+# Fences a template block that only renders when a feature flag is on:
+#   <!-- jg:if repo_scan -->  ...markup...  <!-- jg:endif repo_scan -->
+# The backreference keeps a stray end marker from swallowing the rest of
+# the page.
+_FEATURE_BLOCK = re.compile(
+    r"[ \t]*<!--\s*jg:if\s+(\w+)\s*-->.*?<!--\s*jg:endif\s+\1\s*-->[ \t]*\n?",
+    re.DOTALL)
+
+
+def _page(name: str) -> str:
+    """A template, with any block belonging to a switched-off feature
+    removed before the browser ever sees it.
+
+    A block is fenced by `<!-- jg:if <flag> -->` / `<!-- jg:endif <flag> -->`.
+    Hiding such a block with CSS or a `hidden` attribute would leave the
+    markup in view-source and the handler one devtools edit away; cutting
+    it here means an off feature is genuinely not on the page.
+    """
+    html = (_TPL_DIR / name).read_text(encoding="utf-8")
+    flags = {"repo_scan": settings.repo_scan_enabled}
+    return _FEATURE_BLOCK.sub(
+        lambda m: m.group(0) if flags.get(m.group(1), False) else "", html)
+
 
 # Served on every response.
 #
@@ -103,9 +128,6 @@ def create_app() -> FastAPI:
         if not request.url.path.startswith("/static/"):
             response.headers.setdefault("Cache-Control", "no-store")
         return response
-
-    def _page(name: str) -> str:
-        return (_TPL_DIR / name).read_text(encoding="utf-8")
 
     # ── Pages ────────────────────────────────────────────────────────────────
     @app.get("/login", response_class=HTMLResponse)

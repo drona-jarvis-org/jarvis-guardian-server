@@ -150,6 +150,18 @@ class Settings(BaseSettings):
     gateway_connect_timeout: float = 10.0
     gateway_read_timeout: float = 300.0    # streaming replies run long
 
+    # ── Server-side repository scanning ─────────────────────────────────────
+    # Clone a repository (or every repository under an org) on the server and
+    # scan it there. Off by default: it is the one feature here that reaches
+    # out to a third-party host with a credential the operator supplies, and
+    # it is not ready to be offered to everyone who can sign in.
+    #
+    # The code stays in the tree -- services/repo_scan_service.py, the
+    # /security-scan/repo route and the dashboard panel are all intact. This
+    # flag is the only thing standing between them and a user: set it true
+    # and the panel renders and the route answers again.
+    repo_scan_enabled: bool = False
+
     # ── Detection engine (the `app/` service in this repo) ───────────────────
     # Empty URL means "not configured" -- callers treat the feature as
     # unavailable rather than failing hard (see services/guard_client.py).

@@ -36,7 +36,8 @@
 <main style="padding:0 24px 60px">
   <h1 style="margin:22px 0 2px;font-size:20px">Security scans</h1>
   <div class="muted" style="font-size:13px">
-    Folder scans sent by the agent, and repositories scanned here.
+    Scans addressed to you &mdash; by account, by email, or by the device
+    that produced them.
   </div>
 
   <div class="panel">
@@ -53,6 +54,7 @@
     </div>
   </div>
 
+  <!-- jg:if repo_scan -->
   <div class="panel">
     <h2>Scan a repository</h2>
     <div class="row">
@@ -70,6 +72,7 @@
     </div>
     <div id="jobmsg" class="hint"></div>
   </div>
+  <!-- jg:endif repo_scan -->
 
   <table><thead><tr><th>What</th><th>Source</th><th>Where</th>
     <th>Findings</th><th>Status</th><th>Started</th></tr></thead>
@@ -129,7 +132,9 @@ document.getElementById("save-email").addEventListener("click", async () => {
     : (d.detail || `Could not save (${r.status}).`);
 });
 
-document.getElementById("go").addEventListener("click", async () => {
+// Absent whenever repo scanning is switched off -- the panel it belongs to
+// is stripped from the template before the page is served.
+document.getElementById("go")?.addEventListener("click", async () => {
   const target = document.getElementById("target").value.trim();
   const token = document.getElementById("token").value;
   const msg = document.getElementById("jobmsg");

@@ -8,16 +8,16 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- **Project and repository scanning.** `jarvis-guardian --security-scan
-  [FOLDER]` walks a project, streams it to the server and publishes a
-  report; the dashboard's **Security scans** page takes a repository URL,
-  or an organisation, group or workspace, and scans every repo under it.
-  Reports carry the user, email, device id, hostname, OS, repository,
-  branch and folder path, and are filterable by severity and kind. Exits
-  non-zero when a credential is found, so CI can gate on it.
+- **Project scanning.** `jarvis-guardian --security-scan [FOLDER]` walks a
+  project, streams it to the server and publishes a report under **Security
+  scans**. Reports carry the user, email, device id, hostname, OS,
+  repository, branch and folder path, and are filterable by severity and
+  kind. Exits non-zero when a credential is found, so CI can gate on it.
+  Server-side repository and org scanning is in the tree but ships off,
+  behind `JG_CP_REPO_SCAN_ENABLED`.
 - **A secrets detector.** The 89 trained entities are PII, PCI and PHI —
   none is a credential, which is why the engine reports `degraded` for the
-  `secret` category. `app/pipeline/secret_bank.py` adds sixteen
+  `secret` category. `scanning/secret_bank.py` adds sixteen
   issuer-anchored patterns plus one generic high-entropy rule that requires
   a credential-shaped name and skips placeholders. Severity comes from the
   taxonomy's own `risk` column rather than a new scale.

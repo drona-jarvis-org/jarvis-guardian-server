@@ -229,3 +229,51 @@ def test_the_control_plane_image_carries_the_shared_package():
     df = (pathlib.Path(__file__).resolve().parent.parent
           / "control_plane" / "Dockerfile").read_text()
     assert "COPY scanning" in df
+
+
+# ── Repository scanning is off, and off means absent ────────────────────────
+
+def _render(name: str, *, repo_scan: bool) -> str:
+    """The page exactly as the control plane would serve it."""
+    from control_plane.core.config import settings
+    from control_plane.main import _page
+    was = settings.repo_scan_enabled
+    settings.repo_scan_enabled = repo_scan
+    try:
+        return _page(name)
+    finally:
+        settings.repo_scan_enabled = was
+
+
+def test_repo_scanning_ships_off():
+    from control_plane.core.config import settings
+    assert settings.repo_scan_enabled is False
+
+
+def test_the_repo_panel_is_cut_from_the_page_not_merely_hidden():
+    """Hidden markup is one devtools edit from a live POST; this checks the
+    block never reaches the browser at all."""
+    html = _render("security_scans.html", repo_scan=False)
+    assert "Scan a repository" not in html
+    assert 'id="target"' not in html
+    assert 'id="go"' not in html
+
+
+def test_the_rest_of_the_page_survives_the_cut():
+    html = _render("security_scans.html", repo_scan=False)
+    assert "Your email" in html          # the other panel is untouched
+    assert 'id="rows"' in html           # the scan list still renders
+    assert html.rstrip().endswith("</html>")
+
+
+def test_the_panel_comes_back_when_the_flag_is_on():
+    html = _render("security_scans.html", repo_scan=True)
+    assert "Scan a repository" in html
+    assert 'id="go"' in html
+
+
+def test_the_handler_tolerates_the_missing_button():
+    """The click handler is registered optionally, so the page's own script
+    does not die before it reaches `load()`."""
+    html = _render("security_scans.html", repo_scan=True)
+    assert 'getElementById("go")?.addEventListener' in html

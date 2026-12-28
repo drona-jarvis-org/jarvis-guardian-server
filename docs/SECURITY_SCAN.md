@@ -3,15 +3,8 @@
 A point-in-time audit of a codebase: every file read, every credential and
 every piece of sensitive data flagged, with a shareable report.
 
-Two ways in, one report format:
-
-| | who reads the files | where it runs |
-|---|---|---|
-| `jarvis-guardian --security-scan` | the agent, on the developer's machine | files streamed to the server |
-| **Scan a repository** (dashboard) | the server, after cloning | entirely server-side |
-
-Both converge on the same scanner, so there is one definition of a finding,
-one severity scale and one report page.
+The agent reads the files on the developer's machine and streams them to
+the server, which scans them and keeps the report.
 
 ## The agent command
 
@@ -29,33 +22,27 @@ The report is filed under the things you need to find it again later: the
 username, the email, the device id, the hostname, the OS, the repository and
 branch, and the absolute folder path on that machine.
 
-## Scanning a repository or a whole org
+## Server-side repository scanning — off
 
-On **Security scans** in the dashboard, paste either:
+The server can also clone a repository, or every repository under an org,
+and scan it itself. That half ships **disabled**: it is the one path here
+that reaches a third-party host with a credential an operator supplies, and
+it is not ready to be offered to everyone who can sign in.
 
-- a repository — `https://github.com/org/repo`
-- an organisation, group or workspace — `https://github.com/org`,
-  `https://gitlab.com/group`, `https://bitbucket.org/workspace`
+The code is intact — `control_plane/services/repo_scan_service.py`, the
+`POST /api/v1/security-scan/repo` route and the dashboard panel. One flag
+governs all three:
 
-GitHub, GitLab and Bitbucket are enumerated through their own APIs; anything
-else is treated as a single git URL. Up to 200 repositories per job, four
-cloned at a time.
+```
+JG_CP_REPO_SCAN_ENABLED=true
+```
 
-**The token is never stored.** It is used for the clone and discarded. It is
-passed through an askpass helper rather than in the URL, because a URL with
-credentials in it is written to `.git/config`, shows up in `git remote -v`,
-and is printed verbatim in clone errors. It is also kept out of `argv`,
-where `ps` would show it.
-
-**Clones are shallow and blobless** (`--depth 1 --filter=blob:none`). History
-is not scanned by default: fetching every revision of every repository in an
-org turns minutes into hours, and a committed secret needs rotating whichever
-commit holds it. `include_history` asks for the full clone when that trade is
-wrong for you.
+While it is false the panel is cut from the page before it is served, and
+the route answers 404.
 
 ## What is detected
 
-**Secrets** — `app/pipeline/secret_bank.py`. Sixteen issuer-anchored patterns
+**Secrets** — `scanning/secret_bank.py`. Sixteen issuer-anchored patterns
 (AWS, GitHub, GitLab, Slack, Stripe, Google, OpenAI, Anthropic, npm, Twilio,
 SendGrid, private keys, JWTs, webhooks, credentials in URLs) plus one generic
 rule for a high-entropy value assigned to a credential-named field.
@@ -125,9 +112,11 @@ POST /api/v1/security-scan              open a scan      -> scan_id, report_url
 POST /api/v1/security-scan/{id}/batch   send files       -> findings, files
 POST /api/v1/security-scan/{id}/finish  close it         -> summary, report_url
 POST /api/v1/security-scan/repo         scan a repo/org  -> job_id, job_url
+                                        (404 unless JG_CP_REPO_SCAN_ENABLED)
 GET  /api/v1/security-scan/job/{id}     job progress
 GET  /api/v1/security-scan/list         scans for the caller
 GET  /api/v1/security-scan/{id}         one report (JSON)
 ```
 
-Pages: `/security-scans`, `/security-scan/{id}`, `/security-scan/job/{id}`.
+Pages: `/security-scans`, `/security-scan/{id}` (and `/security-scan/job/{id}`
+with repository scanning on).

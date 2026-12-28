@@ -19,6 +19,7 @@ from control_plane.api.deps import (
     public_base,
     require_api_key_or_session,
 )
+from control_plane.core.config import settings
 from control_plane.db.repositories import secscan_repo
 from control_plane.services import repo_scan_service, scan_support
 from control_plane.services import security_scan_service as scans
@@ -136,7 +137,14 @@ async def scan_repo(body: RepoScan, request: Request, bg: BackgroundTasks,
 
     Returns immediately with a job id; cloning and scanning run in the
     background. The token is used for the clone and never stored.
+
+    Off unless `JG_CP_REPO_SCAN_ENABLED` is set. The dashboard panel that
+    posts here is stripped from the page under the same flag, so a request
+    arriving while it is off did not come from the UI; 404 keeps the route
+    indistinguishable from one that was never built.
     """
+    if not settings.repo_scan_enabled:
+        raise HTTPException(404, "Not Found")
     if not body.target.strip():
         raise HTTPException(400, "target is required")
     job_id = scans.new_id("job")
