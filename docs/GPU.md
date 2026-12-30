@@ -58,6 +58,10 @@ safe direction, and precision control sees it either way.
 > The full configuration for both model hosts — every flag, how to start
 > each one standalone, and how to point the engine at them — is
 > **[MODEL_HOSTS.md](MODEL_HOSTS.md)**. What follows is the short version.
+>
+> Running with **no GPU at all** is [CPU.md](CPU.md): the default
+> configuration is 1.2 GB and 15 ms a document on a laptop, and none of
+> this page is needed for it.
 
 
 It is standard library only — no fastapi, no uvicorn, nothing to resolve. Run

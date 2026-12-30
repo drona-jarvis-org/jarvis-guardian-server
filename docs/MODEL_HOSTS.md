@@ -16,6 +16,10 @@ what it is worth; this page is *how to start them*.
 
 Nothing here is specific to one deployment. Substitute your own paths.
 
+Neither host is required. Guardian's default configuration loads no
+transformer checkpoints and needs no GPU — see **[CPU.md](CPU.md)** for what
+that costs and what it finds.
+
 ---
 
 ## 1 · The NER host

@@ -8,6 +8,13 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **docs/CPU.md** — running with no GPU at all, measured rather than
+  estimated: the default configuration is 1.2 GB and 15.3 ms for a dense
+  390-character record on an Apple M3 laptop, and `JG_NER_LAYER=false` takes
+  that to 312 MB and 3.9 ms while keeping every entity that has a rule. Sets
+  the three configurations side by side with what each finds, including the
+  144x-time-for-3x-recall trade the GLiNER ensemble asks for on a CPU.
+
 - Anonymisation now matches a surrogate to what it replaces: region, gender,
   date tense and written form. An entity type names its own country, and the
   document votes from its entity mix, so a name no vocabulary recognises
