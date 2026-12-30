@@ -120,7 +120,7 @@ def bank_anonymise(chunk: str, entities: list[dict], fixed: dict[str, str]) -> d
     values for that entity, and only then to a tag -- never to reusing one.
     """
     from app.core.entity_taxonomy import TAXONOMY_BY_SLUG
-    from app.pipeline import surrogates
+    from app.pipeline import attributes, surrogates
 
     mapping = dict(fixed)
     todo = [e for e in resolve_by_value(entities) if e["value"] not in mapping]
@@ -129,6 +129,13 @@ def bank_anonymise(chunk: str, entities: list[dict], fixed: dict[str, str]) -> d
 
     originals = {e["value"] for e in entities}
     taken = set(mapping.values())
+
+    # One region for the whole document, voted from the entity types it holds
+    # (an Aadhaar is Indian by definition) and from the values that say where
+    # they are from. It is the fallback for any value whose own name or number
+    # says nothing -- a surname no list carries, in a file full of Aadhaars,
+    # still gets an Indian replacement.
+    doc_region = attributes.document_region(entities)
     pools: dict[str, list[str]] = {}
     exhausted: set[str] = set()
 
@@ -152,20 +159,37 @@ def bank_anonymise(chunk: str, entities: list[dict], fixed: dict[str, str]) -> d
     for e in todo:
         entity_type = e["type"]
         chosen = ""
-        pool = _pool(entity_type)
-        while pool:
-            candidate = pool.pop()
-            if _usable(candidate):
-                chosen = candidate
-                break
+        entry = TAXONOMY_BY_SLUG.get(entity_type)
+
+        # A value that describes somebody -- a name, a number with a dialling
+        # code, an address, a date -- is replaced by one of the SAME
+        # description. A pre-built bank cannot do that: it was generated
+        # before this document existed, so it knows the entity but not that
+        # this instance is an Indian male or a future expiry. For those,
+        # generate against the original and keep the bank as the fallback.
+        if entry is not None and surrogates.describes_its_subject(
+                entry, e["value"], doc_region):
+            made, _how = surrogates.generate(entry, 4, like=e["value"],
+                                             region=doc_region)
+            for candidate in made:
+                if _usable(candidate):
+                    chosen = candidate
+                    break
+
         if not chosen:
-            entry = TAXONOMY_BY_SLUG.get(entity_type)
-            if entry is not None:
-                extra, _how = surrogates.generate(entry, 8)
-                for candidate in extra:
-                    if _usable(candidate):
-                        chosen = candidate
-                        break
+            pool = _pool(entity_type)
+            while pool:
+                candidate = pool.pop()
+                if _usable(candidate):
+                    chosen = candidate
+                    break
+        if not chosen and entry is not None:
+            extra, _how = surrogates.generate(entry, 8, like=e["value"],
+                                              region=doc_region)
+            for candidate in extra:
+                if _usable(candidate):
+                    chosen = candidate
+                    break
             if not chosen and entity_type not in exhausted:
                 exhausted.add(entity_type)
                 pipeline_log.info(
@@ -175,6 +199,17 @@ def bank_anonymise(chunk: str, entities: list[dict], fixed: dict[str, str]) -> d
                     entity_type, entity_type)
         if not chosen:
             chosen = _tag_for(entity_type)
+        else:
+            # Whatever the surrogate came from -- a generator that knows the
+            # checksum, or a bank built before this document existed -- only
+            # the ORIGINAL knows how this instance was written. Giving it the
+            # original's grouping and capitalisation is safe for both: the
+            # digits keep their order, so a Luhn or Verhoeff value stays
+            # valid, and it is skipped outright when the digit counts differ.
+            dressed = attributes.transfer_case(
+                e["value"], attributes.apply_separator_layout(e["value"], chosen))
+            if dressed != chosen and _usable(dressed):
+                chosen = dressed
         mapping[e["value"]] = chosen
         taken.add(chosen)
     return mapping

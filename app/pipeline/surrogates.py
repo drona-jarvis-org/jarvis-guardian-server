@@ -37,6 +37,7 @@ import string
 
 from app.core.entity_taxonomy import TaxonomyEntry
 from app.core.logging import pipeline_log
+from app.pipeline import attributes
 
 # How many candidates to try per wanted value before giving up on an entity.
 # Generous: a checksum generator that builds the digits and then fixes the
@@ -196,11 +197,36 @@ def _cvv(rng):
     return _digits(3, rng, False)
 
 
+# Purpose-built generators, keyed by the entity slug they serve.
+#
+# These were keyed on short names -- "pan", "aadhaar_number", "payment_card" --
+# while the shipped taxonomy calls the same entities "in_pan", "in_aadhaar" and
+# "payment_card_number". Not one of the twenty matched, so every structured
+# identifier fell through to _shape_from_regex, which reads the DETECTION
+# pattern and will happily emit whatever that pattern tolerates: a card
+# surrogate came out as "4925xXXxXXXXx2280", because the card rule also
+# matches partially-masked cards, and an Aadhaar came out regrouped and with
+# no valid Verhoeff digit. The checksum code was all here and none of it ran.
+#
+# The old keys are kept as aliases: a deployment with its own taxonomy may
+# still use them, and an alias costs nothing.
 _BY_SLUG = {
+    # as the shipped taxonomy names them
+    "in_pan": _pan,
+    "in_aadhaar": _aadhaar,
+    "payment_card_number": _card,
+    "in_uan": _uan,
+    "in_gstin": _gstin,
+    "in_voter_id": _voter,
+    "us_ssn": _ssn,
+    "in_abha_number": _abha,
+    "card_verification_code": _cvv,
+    "ifsc_code": _ifsc,
+    # legacy / alternative spellings
     "pan": _pan, "pan_number": _pan, "permanent_account_number": _pan,
     "aadhaar_number": _aadhaar,
     "payment_card": _card, "credit_card": _card, "card_number": _card,
-    "ifsc_code": _ifsc, "uan": _uan, "uan_number": _uan,
+    "uan": _uan, "uan_number": _uan,
     "gstin": _gstin, "voter_id": _voter,
     "ssn": _ssn, "social_security_number": _ssn,
     "saudi_national_id": _saudi_id, "iqama_number": _saudi_id,
@@ -266,21 +292,68 @@ def _is_secret(entry: TaxonomyEntry) -> bool:
     return any(k in entry.slug for k in ("key", "secret", "token", "credential"))
 
 
-def _gen_family(family: str, rng: random.Random) -> str:
+_PHONE_FORMS = {
+    "in": lambda rng: f"+91 {_digits(5, rng)} {_digits(5, rng)}",
+    "sa": lambda rng: f"+966 5{_digits(8, rng, False)}",
+    "us": lambda rng: f"+1 {rng.randint(200, 989)}-555-{_digits(4, rng, False)}",
+    "gb": lambda rng: f"+44 7{_digits(3, rng, False)} {_digits(6, rng, False)}",
+}
+_POSTCODE = {
+    "in": lambda rng: _digits(6, rng),
+    "sa": lambda rng: _digits(5, rng),
+    "us": lambda rng: _digits(5, rng),
+    "gb": lambda rng: f"{_letters(2, rng).upper()}{rng.randint(1, 20)} "
+                      f"{rng.randint(1, 9)}{_letters(2, rng).upper()}",
+}
+
+
+def _region(rng: random.Random, cohort) -> str:
+    """The cohort's region, or one drawn at random when it did not say."""
+    if cohort is not None and cohort.region:
+        return cohort.region
+    return rng.choice(tuple(attributes.GIVEN))
+
+
+def _person_parts(rng: random.Random, cohort) -> tuple[str, str]:
+    region = _region(rng, cohort)
+    gender = (cohort.gender if cohort is not None and cohort.gender
+              else rng.choice(("m", "f")))
+    return (rng.choice(attributes.GIVEN[region][gender]),
+            rng.choice(attributes.FAMILY[region]))
+
+
+def _gen_family(family: str, rng: random.Random, cohort=None,
+                like: str | None = None) -> str:
+    """One value for a shape family, in `cohort`'s region and gender.
+
+    `cohort` carries whatever the ORIGINAL value said about itself, so the
+    replacement is a different person of the same description rather than a
+    person from somewhere else. Where it says nothing, the draw is uniform,
+    which is what this did for every value before.
+    """
     if family == "email":
-        return (f"{rng.choice(_GIVEN).lower()}.{rng.choice(_FAMILY).lower().replace('-', '')}"
+        given, fam = _person_parts(rng, cohort)
+        return (f"{given.lower()}.{fam.lower().replace('-', '')}"
                 f"@{rng.choice(_DOMAIN)}")
     if family == "phone":
-        return rng.choice((f"+91 {_digits(5, rng)} {_digits(5, rng)}",
-                           f"+966 5{_digits(8, rng, False)}",
-                           f"+1 {rng.randint(200, 989)}-555-{_digits(4, rng, False)}"))
+        # Keep the original's own grouping and separators where there is an
+        # original: a template would regenerate "+91 98200 11009" as some
+        # other Indian shape, and the document would read as though its
+        # numbers had been reformatted as well as replaced.
+        if like:
+            masked = attributes.digit_mask_phone(like, rng)
+            if masked:
+                return masked
+        return _PHONE_FORMS[_region(rng, cohort)](rng)
     if family == "person":
-        return f"{rng.choice(_GIVEN)} {rng.choice(_FAMILY)}"
+        given, fam = _person_parts(rng, cohort)
+        return f"{given} {fam}"
     if family == "org":
         return f"{rng.choice(_ORG_HEAD)} {rng.choice(_ORG_TAIL)}"
     if family == "address":
-        return (f"{rng.randint(2, 480)} {rng.choice(_STREET)} Road, "
-                f"{rng.choice(_CITY)} {_digits(6, rng)}")
+        region = _region(rng, cohort)
+        return (f"{rng.randint(2, 480)} {rng.choice(attributes.STREET[region])} Road, "
+                f"{rng.choice(attributes.CITY[region])} {_POSTCODE[region](rng)}")
     if family == "date":
         return f"{rng.randint(1, 28):02d}/{rng.randint(1, 12):02d}/{rng.randint(1955, 2004)}"
     if family == "url":
@@ -574,16 +647,45 @@ def _shape_from_regex(regex: str, rng: random.Random) -> str | None:
     return None
 
 
-def _candidate(entry: TaxonomyEntry, rng: random.Random, use_shape: bool) -> str:
+def _like_date(shape, rng: random.Random) -> str:
+    """A different date written the same way, on the same side of today.
+
+    Without this an expiry became a birthday: `09/27` -> `14/05/1956`, which
+    is a different number of fields and reads as nonsense where it sits.
+    """
+    import datetime as _dt
+    today = _dt.date.today()
+    span = max(1, min(shape.years_away, 60))
+    if shape.future:
+        year = today.year + rng.randint(max(1, span - 1), span + 2)
+    else:
+        year = today.year - rng.randint(max(1, span - 1), span + 2)
+    return attributes.render_date(shape, rng.randint(1, 28),
+                                  rng.randint(1, 12), year)
+
+
+def _candidate(entry: TaxonomyEntry, rng: random.Random, use_shape: bool,
+               cohort=None, date_shape=None, like: str | None = None) -> str:
+    family = _family_for(entry)
+    # A date keeps the form it was written in, before anything else: the
+    # entity's own generator knows the type but not how this instance was
+    # spelled, and an expiry rendered as a birthday is the worst case.
+    if date_shape is not None and family == "date":
+        return _like_date(date_shape, rng)
     gen = _BY_SLUG.get(entry.slug)
     if gen is not None:
-        return gen(rng)
-    family = _family_for(entry)
+        made = gen(rng)
+        if like:
+            # The generator knows the entity; only the original knows how
+            # this instance was written. Checksum first, grouping after.
+            made = attributes.transfer_case(
+                like, attributes.apply_separator_layout(like, made))
+        return made
     # A named family beats a sniffed shape: "Priya Mehra" is a better surrogate
     # for a person than whatever the NER-backed pattern happens to spell. The
     # shape is for the long tail of structured identifiers with no family.
     if family != "generic":
-        return _gen_family(family, rng)
+        return _gen_family(family, rng, cohort, like)
     if use_shape and entry.pattern is not None:
         shaped = _shape_from_regex(entry.pattern.regex, rng)
         if shaped:
@@ -619,7 +721,8 @@ def has_named_generator(entry: TaxonomyEntry) -> bool:
 
 
 def generate(entry: TaxonomyEntry, count: int = DEFAULT_BANK_SIZE,
-             seed: str | None = None) -> tuple[list[str], str]:
+             seed: str | None = None, like: str | None = None,
+             region: str | None = None) -> tuple[list[str], str]:
     """(values, how) for one entity.
 
     `how` is how the values were confirmed, and callers report it rather than
@@ -631,11 +734,30 @@ def generate(entry: TaxonomyEntry, count: int = DEFAULT_BANK_SIZE,
                     needs a keyword to fire at all
       "unverified"  the rule could not be brought to accept them; the values
                     are generated to the entity's semantics but unchecked
+
+    `like` is the ORIGINAL value being replaced, when there is one. Its region,
+    gender and -- for a date -- its written form and which side of today it
+    falls on are carried into the values generated here, so the replacement is
+    a different person of the same description rather than a person from
+    somewhere else. Omit it when building a bank up front: there is no original
+    to match then, and the draw is uniform as before.
     """
     from app.pipeline import regex_bank
 
     rng = _rng(f"{seed}:{entry.slug}" if seed is not None else None)
     budget = count * _MAX_ATTEMPTS_PER_VALUE
+    # What the original said about itself, so the replacement can say the same.
+    # None when no original was supplied -- building a bank up front, where
+    # there is nothing yet to match.
+    cohort = attributes.cohort_for(_family_for(entry), like) if like else None
+    # The entity type names its own country where it has one; otherwise the
+    # document's. Either beats a uniform draw, and the entity's own is exact.
+    fallback = attributes.region_of_entity(entry.slug) or region
+    if cohort is not None:
+        cohort = attributes.with_default_region(cohort, fallback)
+    elif fallback:
+        cohort = attributes.Cohort(region=fallback)
+    shape = attributes.date_shape(like) if like else None
 
     def _fill(check: str) -> list[str]:
         out: list[str] = []
@@ -643,7 +765,8 @@ def generate(entry: TaxonomyEntry, count: int = DEFAULT_BANK_SIZE,
         for _ in range(budget):
             if len(out) >= count:
                 break
-            value = _candidate(entry, rng, use_shape=True)
+            value = _candidate(entry, rng, use_shape=True, cohort=cohort,
+                               date_shape=shape, like=like)
             if value in seen:
                 continue
             if check != "none":
@@ -694,3 +817,23 @@ def parse_bank(raw: str) -> tuple[str, ...]:
 
 def format_bank(values: list[str] | tuple[str, ...]) -> str:
     return "\n".join(values)
+
+
+def describes_its_subject(entry: TaxonomyEntry, value: str,
+                          doc_region: str | None = None) -> bool:
+    """Does this value carry attributes a replacement ought to preserve?
+
+    True only where the original actually said something — an Indian dialling
+    code, a male given name, a future expiry. A PAN or an Aadhaar carries its
+    country in the entity type itself and nothing else a surrogate could
+    mismatch, so those keep drawing from the bank, which is cheaper and is
+    already verified against the entity's own rule.
+    """
+    family = _family_for(entry)
+    if family == "date":
+        return attributes.date_shape(value) is not None
+    if family in ("person", "phone", "address", "email", "org"):
+        # Either the value says something, or the document does.
+        return bool(attributes.cohort_for(family, value)) or bool(
+            attributes.region_of_entity(entry.slug) or doc_region)
+    return False
