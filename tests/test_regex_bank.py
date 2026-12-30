@@ -174,3 +174,55 @@ def test_a_masked_card_is_still_a_card(slug):
     PAN is exactly what turns up in statements and support tickets."""
     _require(slug)
     assert regex_bank.matches(slug, "4111 **** **** 1111")
+
+
+# ── card_pin_block must be anchored to a label ─────────────────────────────
+
+def test_a_bare_digit_run_is_not_a_pin_block():
+    """A PIN is unreadable without the word that introduces it.
+
+    `card_pin_block` carried a second, unanchored alternative -- `\\b\\d{4,8}\\b`
+    -- which matches very nearly every number in any document: the last group
+    of a phone number, four digits out of the middle of a card, a US ZIP, an
+    Indian PIN code, a year. docs/BENCHMARK.md records the cost on the gold
+    tier, where `card_pin_block` is the single most common confusion against
+    `phone_number` (x4) and `in_pin_code` (x3-x5) across every run.
+
+    `matches()` does NOT apply `label_required` -- it has only the value, not
+    the text around it -- so that gate, which the Presidio recognizer honours,
+    could not help here. The two callers of matches() are
+    anonymisation.resolve_by_value, which asks which competing type can prove
+    itself on the value, and the surrogate verifier. A rule that says yes to
+    any 4-to-8-digit run proves nothing in either.
+
+    Its sibling `card_verification_code` -- equally shapeless, a bare 3-to-4
+    digits -- has only the anchored form, and is the model followed here.
+    """
+    _require("card_pin_block")
+    for digits in ("0132", "4111", "1111", "98200", "11009", "20500",
+                   "560001", "1234", "12345678"):
+        assert not matches("card_pin_block", digits), \
+            f"{digits!r} is a digit run, not a PIN block"
+
+
+def test_a_labelled_pin_still_matches():
+    """The anchored alternative is what carries the entity, and it must keep
+    carrying it -- a guard that silenced the entity entirely would be worse
+    than the false positives it removed."""
+    _require("card_pin_block")
+    for text in ("OTP is 445566", "Your ATM PIN 4821", "otp: 1234",
+                 "one-time password 998877", "transaction pin 5566",
+                 "m-pin 1357"):
+        assert matches("card_pin_block", text), f"{text!r} should match"
+
+
+def test_the_pin_match_reports_the_number_not_the_label():
+    """The pattern keeps its `(?P<value>...)` group, so the recognizer
+    anonymises the digits and leaves the word "OTP" in the document --
+    deleting the label would make the sentence unreadable and would put this
+    layer's span at odds with the llm layer's bare value."""
+    _require("card_pin_block")
+    pattern, _ = REGEX_BANK["card_pin_block"]
+    m = pattern.search("Your OTP is 445566 valid for 10 minutes")
+    assert m is not None
+    assert m.group("value") == "445566"

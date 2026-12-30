@@ -22,7 +22,8 @@ from app.pipeline import entity_match, span_sanity
 from app.pipeline.entity_types import normalize_type
 
 
-def merge(presidio_ner_hits: list[EntityHit], ensemble_hits: list[EntityHit]) -> list[dict]:
+def merge(presidio_ner_hits: list[EntityHit], ensemble_hits: list[EntityHit],
+          regex_hits: list[EntityHit] | None = None) -> list[dict]:
     """[{value, type, sources, votes}] — the layer's canonical spans, sub-model span
     differences already merged. `sources` is the set of every EntityHit.model
     that contributed to a cluster (e.g. "presidio:SpacyRecognizer", "model_1",
@@ -31,7 +32,16 @@ def merge(presidio_ner_hits: list[EntityHit], ensemble_hits: list[EntityHit]) ->
     `votes` is {model: best score that model gave this cluster}: the same
     information with the number kept. It IS consumed — see
     app/pipeline/ensemble_vote.py, where how many models agreed, and how
-    strongly, decides whether an ensemble-only finding survives."""
+    strongly, decides whether an ensemble-only finding survives.
+
+    `regex_hits` are the SAME chunk's regex-layer matches. They are not
+    merged, reported or clustered here -- this layer's output is unchanged by
+    them -- and exist only so span_sanity.drop_contained_spans has the
+    deterministic spans of the chunk to measure a model's span against. The
+    fragments that prompted the guard were cut out of an email address, a
+    phone number and a card number, all three of which the regex layer
+    matches whole; without them a chunk where no model offered the whole
+    value has nothing to recognise the piece by."""
     hits, dropped = [], []
     for h in presidio_ner_hits + ensemble_hits:
         if span_sanity.is_implausible(normalize_type(h.type), h.value):
@@ -44,6 +54,13 @@ def merge(presidio_ner_hits: list[EntityHit], ensemble_hits: list[EntityHit]) ->
         # did not fire.
         pipeline_log.info("ner span guard dropped %d implausible span(s): %s",
                           len(dropped), "; ".join(dropped[:8]))
+    # After the implausible check, not before: a span that straddles two
+    # values ("ABCDE1234F,+91 98200") is not a thing other spans should be
+    # judged to be pieces of.
+    hits, fragments = span_sanity.drop_contained_spans(hits, regex_hits or ())
+    if fragments:
+        pipeline_log.info("ner span guard dropped %d fragment span(s): %s",
+                          len(fragments), "; ".join(fragments[:8]))
     clusters = entity_match.cluster_hits(hits)
     out = []
     for c in clusters:

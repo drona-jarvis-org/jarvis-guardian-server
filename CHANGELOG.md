@@ -87,6 +87,54 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The duplicate-scan cache forgot its corpus on every restart, and left the
+  store write-locked.** `Deduper.add_text` upserts the fingerprint without
+  committing -- in jarvis-dedup 0.4.0 only `add_folder`, `add_files` and
+  `close()` call `store.save()` -- and a server never calls `close()`, so
+  every row sat in the backend connection's open transaction. Nothing showed
+  it in-process, because that same connection reads its own uncommitted rows,
+  so a scan and its repeat behaved correctly end to end. What it cost was
+  everything either side of the process: a deployed engine held 6 rows in the
+  verdicts table against 0 in the fingerprint store, so no document scanned
+  before the last restart was ever recognised again, and the open transaction
+  held SQLite's write lock for the life of the process, which is why a second
+  reader-writer of the same store got "database is locked". `remember()` now
+  saves under the same lock as the index, and a jarvis-dedup without `save`
+  turns the cache off rather than running it blind. The side store asks for a
+  250 ms busy timeout instead of sqlite3's 5 s default, which is far too long
+  to hold the event loop for an optimisation.
+
+- **The NER ensemble reported pieces of a value as values of their own.**
+  Scanning one line on the playground, `sarah.carter@example.com` came back
+  as six further entities as well: `sarah`, `carter`, `example` and `com` as
+  postal addresses, `sarah.car` and `example.com` as URLs. The digit runs
+  inside a phone number and a card number came back as PIN blocks -- `0132`,
+  `4111`, `1111`. Each piece became its own anonymisation target, and
+  mapping `com` to a street address rewrites the word wherever it appears,
+  so the de-anonymised document no longer matched the original. A span that
+  lies wholly inside another span of the same chunk is now dropped. The rule
+  is on OFFSETS, not substrings -- `com` elsewhere in the document is a
+  different span and is judged on its own -- and the regex layer's matches
+  are given to the guard as context, since the email, phone and card it was
+  cutting from are all entities that layer matches whole. Containments the
+  pipeline relies on are listed and kept: an email's domain, a URL's host,
+  the city, state and postcode inside a postal address. Two sub-models
+  spanning one entity differently ("Priya Sharma" against "Priya") are
+  untouched -- that is clustering's business, and dropping the shorter span
+  would turn a two-model agreement into a one-model guess.
+- **`card_pin_block` matched any four-to-eight digit run.** Besides the
+  anchored form that requires an "OTP"/"PIN" word, the entity carried a bare
+  `\b\d{4,8}\b`, which matches very nearly every number in any document:
+  the last group of a phone number, four digits out of a card, a ZIP, a PIN
+  code, a year. It is the most common confusion in docs/BENCHMARK.md --
+  against `phone_number` four times over, against `in_pin_code` three to
+  five. `matches()` does not apply `label_required`, having only the value
+  and not the text around it, so that gate could not help the two callers
+  that ask whether a value proves its own type. The bare alternative is
+  gone; the anchored one, which still reports the digits and not the label,
+  is what carries the entity -- as it already does for the equally shapeless
+  `card_verification_code`.
+
 - All twenty purpose-built surrogate generators were unreachable. They were
   keyed `pan`, `aadhaar_number`, `payment_card` while the shipped taxonomy
   calls the same entities `in_pan`, `in_aadhaar` and `payment_card_number` —

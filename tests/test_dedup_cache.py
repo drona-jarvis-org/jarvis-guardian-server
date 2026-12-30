@@ -17,8 +17,8 @@ def _has_plaintext_api() -> bool:
         import jarvis_dedup
     except ImportError:
         return False
-    return (hasattr(jarvis_dedup.Deduper, "add_text")
-            and hasattr(jarvis_dedup.Deduper, "check"))
+    return all(hasattr(jarvis_dedup.Deduper, n)
+               for n in ("add_text", "check", "save"))
 
 
 _needs_plaintext_api = pytest.mark.skipif(
@@ -73,6 +73,9 @@ def test_remember_stores_types_but_never_values(monkeypatch):
             stored["indexed"] = True
             return key
 
+        def save(self):
+            stored["saved"] = True
+
     monkeypatch.setattr(dedup_cache, "_get_deduper", lambda: _FakeDeduper())
     findings = [{"type": "in_pan", "value": "ABCDE1234F"},
                 {"type": "email_address", "value": "priya@example.com"},
@@ -92,6 +95,9 @@ def test_the_document_text_is_not_stored_either(monkeypatch):
     class _FakeDeduper:
         def add_text(self, key, text, *, name=None, size=None):
             return key
+
+        def save(self):
+            pass
 
     monkeypatch.setattr(dedup_cache, "_get_deduper", lambda: _FakeDeduper())
     dedup_cache.remember(BIG, [{"type": "in_pan", "value": "ABCDE1234F"}])
@@ -132,6 +138,9 @@ def test_a_remember_failure_does_not_lose_the_scan(monkeypatch):
     class _Boom:
         def add_text(self, key, text, *, name=None, size=None):
             raise RuntimeError("disk full")
+
+        def save(self):
+            pass
 
     monkeypatch.setattr(dedup_cache, "_get_deduper", lambda: _Boom())
     dedup_cache.remember(BIG, [{"type": "in_pan", "value": "X"}])  # must not raise
@@ -209,3 +218,102 @@ def test_the_store_dsn_is_always_absolute(monkeypatch, tmp_path):
     assert not dsn.startswith("sqlite:////")  # and not four
     # the library's own rule: strip "sqlite://", what is left must be the path
     assert dsn[len("sqlite://"):] == str(resolved / "fingerprints.sqlite3")
+
+
+# ── The corpus has to outlive the process ───────────────────────────────────
+# jarvis-dedup's add_text upserts into the fingerprint store and does NOT
+# commit: only add_folder, add_files and close() call store.save(). A server
+# never calls close(), so the rows sat in the backend connection's open
+# transaction -- visible to that same connection, and to nothing else, ever.
+# Every test above passed throughout, because they all run in one process on
+# one connection. These are the ones that do not.
+
+def test_remember_commits_after_indexing(monkeypatch):
+    """add_text then save, in that order, under the same lock."""
+    calls = []
+
+    class _FakeDeduper:
+        def add_text(self, key, text, *, name=None, size=None):
+            calls.append("add_text")
+            return key
+
+        def save(self):
+            calls.append("save")
+
+    monkeypatch.setattr(dedup_cache, "_get_deduper", lambda: _FakeDeduper())
+    dedup_cache.remember(BIG, [{"type": "in_pan", "value": "ABCDE1234F"}])
+    assert calls == ["add_text", "save"]
+
+
+def test_a_library_that_cannot_commit_turns_the_cache_off(monkeypatch):
+    """A cache whose corpus never reaches disk is worse than no cache: it
+    holds the store's write lock and forgets everything on restart. Report
+    off, the same as for a library too old to have add_text."""
+    import jarvis_dedup
+
+    class _NoSave:
+        add_text = jarvis_dedup.Deduper.add_text
+        check = jarvis_dedup.Deduper.check
+
+    monkeypatch.setattr(jarvis_dedup, "Deduper", _NoSave)
+    assert dedup_cache._get_deduper() is None
+    assert dedup_cache.enabled(BIG) is False
+
+
+@_needs_plaintext_api
+def test_the_fingerprint_reaches_disk_not_just_the_connection(tmp_path):
+    """The bug in one assertion: a SECOND connection must see the row.
+
+    Observed in deployment as 6 rows in the verdicts table against 0 in the
+    fingerprint store -- the side store commits (short `with conn:` blocks),
+    the corpus did not, so the cache could never answer anything learned
+    before the last restart.
+    """
+    import sqlite3 as _sqlite3
+
+    dedup_cache.remember(BIG, [{"type": "in_pan", "value": "ABCDE1234F"}])
+
+    store = dedup_cache._cache_dir() / "fingerprints.sqlite3"
+    assert store.exists(), "the store was never created"
+    other = _sqlite3.connect(f"file:{store}?mode=ro", uri=True)
+    try:
+        assert other.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 1
+    finally:
+        other.close()
+
+
+@_needs_plaintext_api
+def test_the_corpus_survives_a_restart():
+    """Drop the cached Deduper the way a process restart does, and the
+    document must still be recognised."""
+    findings = [{"type": "in_pan", "value": "ABCDE1234F"},
+                {"type": "email_address", "value": "priya@example.com"}]
+    dedup_cache.remember(BIG, findings)
+
+    # What a new process gets: the same directory, a brand new Deduper.
+    dedup_cache._deduper = None
+    dedup_cache._unavailable = None
+
+    hit = dedup_cache.lookup(BIG)
+    assert hit is not None, "the corpus did not survive the restart"
+    assert sorted(hit.types) == ["email_address", "in_pan"]
+
+
+@_needs_plaintext_api
+def test_the_store_is_not_left_write_locked():
+    """An uncommitted transaction holds SQLite's write lock for the life of
+    the process, so anything else touching the same store -- another worker,
+    an operator's query -- gets "database is locked"."""
+    import sqlite3 as _sqlite3
+
+    dedup_cache.remember(BIG, [{"type": "in_pan", "value": "ABCDE1234F"}])
+
+    store = dedup_cache._cache_dir() / "fingerprints.sqlite3"
+    writer = _sqlite3.connect(store, timeout=0.5)
+    try:
+        writer.execute("CREATE TABLE IF NOT EXISTS _probe (x INTEGER)")
+        writer.commit()
+    finally:
+        writer.execute("DROP TABLE IF EXISTS _probe")
+        writer.commit()
+        writer.close()

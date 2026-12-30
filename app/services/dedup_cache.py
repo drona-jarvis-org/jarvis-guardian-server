@@ -81,8 +81,17 @@ def _side_db() -> Path:
     return p
 
 
+# How long a side-store write waits for another writer before giving up.
+# Short on purpose: lookup() and remember() run on the event loop thread, so
+# a long block here stalls every other request, and losing a cache write
+# costs one re-scan. sqlite3's own default is 5s, which is far too long to
+# hold the loop for an optimisation.
+_BUSY_TIMEOUT_MS = 250
+
+
 def _side_conn() -> sqlite3.Connection:
-    conn = sqlite3.connect(_side_db())
+    conn = sqlite3.connect(_side_db(), timeout=_BUSY_TIMEOUT_MS / 1000)
+    conn.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS}")
     conn.execute("CREATE TABLE IF NOT EXISTS verdicts ("
                  "file_id TEXT PRIMARY KEY, types TEXT NOT NULL, "
                  "message TEXT NOT NULL, ts REAL NOT NULL)")
@@ -105,9 +114,13 @@ def _get_deduper():
     # so it needs the library's plain-text pair: add_text and its read-only
     # twin check. Before those existed a caller had to hand-roll a one-item
     # Source and a pass-through extractor to keep Tika out of the path.
+    # save() is required too: add_text does not commit (see remember), and a
+    # cache whose corpus never reaches disk is worse than no cache -- it
+    # holds the store's write lock and forgets everything on restart.
     # An older library is not an error -- the cache reports itself off,
     # exactly as it does when the library is absent.
-    missing = [n for n in ("add_text", "check") if not hasattr(Deduper, n)]
+    missing = [n for n in ("add_text", "check", "save")
+               if not hasattr(Deduper, n)]
     if missing:
         _unavailable = ("jarvis-dedup is missing Deduper."
                         + ", Deduper.".join(missing))
@@ -201,6 +214,23 @@ def remember(text: str, findings: list[dict]) -> None:
         key = hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
         with _lock:
             file_id = dd.add_text(key, text, name="scan")
+            # add_text UPSERTS AND DOES NOT COMMIT. In jarvis-dedup 0.4.0
+            # only add_folder, add_files and close() call store.save(); the
+            # plain-text path leaves the row in the backend connection's
+            # open transaction. A long-lived server never calls close(), so
+            # without this the corpus exists only in memory:
+            #   * every fingerprint is lost when the process restarts, while
+            #     the verdicts table beside it (short `with conn:` blocks,
+            #     which do commit) keeps growing -- the observed state was 6
+            #     verdicts against 0 fingerprints, so the cache answered
+            #     nothing it had learned before the last restart;
+            #   * the uncommitted transaction holds SQLite's write lock for
+            #     the life of the process, so any other reader-writer of the
+            #     same store gets "database is locked".
+            # It is not visible in-process, because the same connection sees
+            # its own uncommitted rows -- which is exactly why a scan and its
+            # repeat looked right while nothing survived a restart.
+            dd.save()
         with _side_conn() as conn:
             conn.execute(
                 "INSERT OR REPLACE INTO verdicts (file_id, types, message, ts) "

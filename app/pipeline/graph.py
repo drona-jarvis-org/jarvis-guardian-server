@@ -110,7 +110,13 @@ def _detect_chunk(chunk: str) -> list[dict]:
         regex_ents = []
 
     if settings.ner_layer_enabled:
-        ner_ents = ner_layer.merge(presidio_ner, ensemble_hits)
+        # The regex half of the same Presidio call rides along as span
+        # context for the fragment guard (ner_layer.merge's docstring), and
+        # only when the operator has that layer switched on -- a layer turned
+        # off should not quietly go on influencing another one's output.
+        ner_ents = ner_layer.merge(
+            presidio_ner, ensemble_hits,
+            presidio_regex if settings.regex_layer_enabled else [])
         # presidio and the ensemble ran concurrently, so the data both layers
         # of ner depend on was ready at whichever finished LAST, not their sum.
         trace.report("ner", 0, ner_ents, max(t_presidio, t_ensemble))
