@@ -8,6 +8,18 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **The NER ensemble can run on a GPU without a 9 GB image.** `ner_server`
+  holds the checkpoints in a process that owns the card and answers the engine
+  over HTTP; `JG_NER_SERVER_URL` points the adapters at it, and without that
+  variable nothing changes. Measured on an L40S, per 1.1 kB chunk: the
+  contextual model goes 1203 ms -> 8.3 ms, a seven-model folder scan goes
+  17.3 s -> 3.1 s, and the engine's resident memory goes 13.3 GB -> 1.19 GB.
+  fp16 against fp32 over seven checkpoints and 15 texts lost nothing (351 hits
+  -> 352). Standard library only, so it runs in whatever CUDA environment the
+  host already has. See docs/GPU.md.
+- Unit templates in `deploy/systemd/` for the NER host and the KEV
+  precision-control host, so neither depends on a `nohup` surviving.
+
 - **Project scanning.** `jarvis-guardian --security-scan [FOLDER]` walks a
   project, sends it to the server and publishes a report under **Security
   scans**. Reports carry the user, email, device id, hostname, OS,

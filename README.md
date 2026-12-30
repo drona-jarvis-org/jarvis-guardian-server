@@ -639,6 +639,7 @@ Full detail, including what fails open and what fails closed:
 | [MODELS.md](docs/MODELS.md) | Every model, with Hugging Face links, sizes, CPU/GPU |
 | [SECURITY_SCAN.md](docs/SECURITY_SCAN.md) | Scanning a project, reading documents, and who can read a report |
 | [LABELS.md](docs/LABELS.md) | Sensitivity labels: what this organisation calls sensitive |
+| [GPU.md](docs/GPU.md) | Running the NER ensemble on a GPU: 1203 ms -> 8.3 ms a chunk |
 | [DEDUP_CACHE.md](docs/DEDUP_CACHE.md) | Answering a repeat scan from its previous verdict |
 | [COMPLIANCE.md](docs/COMPLIANCE.md) | Regulation mapping, and its limits |
 | [DEPLOYMENT.md](docs/DEPLOYMENT.md) | Docker, GPU, air-gapped, scaling, troubleshooting |

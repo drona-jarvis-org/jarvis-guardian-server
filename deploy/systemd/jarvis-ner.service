@@ -1,0 +1,37 @@
+# GPU host for the NER ensemble (docs/GPU.md). Adjust every path for your host,
+# then: sudo cp deploy/systemd/jarvis-ner.service /etc/systemd/system/
+#       sudo systemctl daemon-reload && sudo systemctl enable --now jarvis-ner
+[Unit]
+Description=Jarvis Guardian - GPU NER host (GLiNER ensemble)
+Documentation=https://github.com/drona-jarvis-org/jarvis-guardian-server
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=jarvis
+Group=jarvis
+WorkingDirectory=/opt/jarvis-guardian-server
+
+# One --model per enabled ensemble slot, as NAME=PATH. NAME is the checkpoint
+# as the ENGINE names it (its *_REPO, a path inside the container); PATH is the
+# same checkpoint as this host sees it. Where a directory is bind-mounted at the
+# same path on both sides, the two are identical. Naming them this way keeps the
+# engine's config the only place a checkpoint is chosen.
+#
+# Bind the docker bridge gateway so the engine container can reach it. NOT
+# 0.0.0.0: this host carries no authentication of its own and must not be
+# reachable from off the machine.
+ExecStart=/opt/ner-venv/bin/python -m ner_server \
+    --model /local-models/pattern-1/model=/srv/models/pattern-1/model \
+    --model /local-models/contextual-1/model=/srv/models/contextual-1/model \
+    --host 172.17.0.1 --port 8020 --device cuda --dtype fp16
+Environment=HF_HUB_OFFLINE=1
+Restart=always
+RestartSec=5
+TimeoutStartSec=900
+StandardOutput=append:/var/log/jarvis/jarvis-ner.log
+StandardError=append:/var/log/jarvis/jarvis-ner.log
+
+[Install]
+WantedBy=multi-user.target
