@@ -14,9 +14,10 @@ import pytest
 # through asyncpg. The engine's own requirements.txt does not carry that
 # driver -- the engine does not use a database -- so importing this module in
 # an engine-only environment fails at collection and takes the whole suite
-# with it. Skipped rather than failed: CI installs asyncpg explicitly so
-# these still run there (see .github/workflows/ci.yml).
-pytest.importorskip("asyncpg")
+# with it. Skipped rather than failed: CI installs these explicitly so the
+# modules still run there (see .github/workflows/ci.yml).
+pytest.importorskip("asyncpg")       # the control plane's Postgres driver
+pytest.importorskip("multipart")     # python-multipart, for its form routes
 
 from control_plane.api.v1.endpoints import labels as labels_api
 from control_plane.services import labels_service
