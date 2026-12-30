@@ -315,3 +315,27 @@ def test_real_values_still_pass():
     for good in ("Ravi Menon", "ABCDE1234F", "+91 98200 11009", "4111 1111 1111 1111",
                  "sarah.carter@example.com", "12 MG Road, Bengaluru 560001", "AB"):
         assert _is_a_value(Hit(good)) is True, f"{good!r} was dropped"
+
+
+def test_an_email_local_part_is_not_re_cut_around_the_original():
+    """`ravi.menon@example.com` has no whitespace, so it looked like an
+    identifier, and `rohan.bose@example.org` came back as
+    `roha.nbose@example.org` -- the dot moved to where the ORIGINAL name
+    divided. In an email the dot is content, not format."""
+    assert A._is_identifier_shaped("ravi.menon@example.com") is False
+    assert A.apply_separator_layout("ravi.menon@example.com",
+                                    "rohan.bose@example.org") == \
+        "rohan.bose@example.org"
+
+
+@pytest.mark.parametrize("value,expected", [
+    ("ABCDE1234F", True),            # unbroken alphanumeric
+    ("4321 8765 2109", True),        # every alphanumeric is a digit
+    ("123-45-6789", True),
+    ("+91 98200 11009", True),
+    ("ravi.menon@example.com", False),   # separator between letters
+    ("12 MG Road, Bengaluru 560001", False),
+    ("Ravi Menon", False),
+])
+def test_what_counts_as_identifier_shaped(value, expected):
+    assert A._is_identifier_shaped(value) is expected

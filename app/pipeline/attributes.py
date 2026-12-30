@@ -426,12 +426,20 @@ def _is_identifier_shaped(value: str) -> bool:
     "24 3N ehru, RoadDelhi 851827": the words cut in the wrong places,
     because the two addresses only ever agreed on their character count.
 
-    So: either the value has no whitespace, or every alphanumeric in it is a
-    digit. Both describe an identifier; neither describes prose.
+    "No whitespace" is not enough either. `ravi.menon@example.com` has none,
+    so it qualified, and the dot of its local part was treated as a format
+    position: the generated `rohan.bose@example.org` was re-cut around the
+    original's separators and came back `roha.nbose@example.org`. The dot in
+    an email is content -- it falls where that person's name divides.
+
+    So: either the value is unbroken alphanumeric (ABCDE1234F), or every
+    alphanumeric in it is a digit (4321 8765 2109, 123-45-6789, +91 98200
+    11009). A separator surrounded by LETTERS always belongs to the value,
+    never to its format.
     """
     if not value:
         return False
-    if not any(c.isspace() for c in value):
+    if all(c.isalnum() for c in value):
         return True
     return all(c.isdigit() for c in value if c.isalnum())
 
