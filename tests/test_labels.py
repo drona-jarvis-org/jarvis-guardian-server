@@ -10,6 +10,14 @@ import asyncio
 
 import pytest
 
+# This module reaches across into the control plane, which talks to Postgres
+# through asyncpg. The engine's own requirements.txt does not carry that
+# driver -- the engine does not use a database -- so importing this module in
+# an engine-only environment fails at collection and takes the whole suite
+# with it. Skipped rather than failed: CI installs asyncpg explicitly so
+# these still run there (see .github/workflows/ci.yml).
+pytest.importorskip("asyncpg")
+
 from control_plane.api.v1.endpoints import labels as labels_api
 from control_plane.services import labels_service
 from control_plane.services import security_scan_service as svc

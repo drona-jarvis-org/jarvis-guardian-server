@@ -14,6 +14,7 @@ import inspect
 
 import httpx
 import pytest
+from fastapi import HTTPException
 
 from control_plane.api.deps import (
     current_user,
@@ -37,6 +38,8 @@ PUBLIC = {
     "/health", "/static", "/openapi.json", "/docs", "/redoc", "/docs/oauth2-redirect",
     # Pages that redirect to /login themselves when there is no session
     "/", "/login", "/activate", "/pii-playground", "/entities",
+    "/labels", "/security-scans", "/security-scan/{scan_id}",
+    "/security-scan/job/{job_id}",
     # Credential-issuing endpoints: they ARE the way in, and are throttled
     "/api/v1/auth/login", "/api/v1/auth/token", "/api/v1/auth/logout",
     "/api/v1/auth/me", "/api/v1/auth/change-password",
@@ -59,7 +62,28 @@ def _route_guards(route) -> set:
             dep = getattr(param.default, "dependency", None)
             if dep:
                 calls.add(dep)
+        calls |= _guards_called_in_body(endpoint)
     return calls
+
+
+def _guards_called_in_body(endpoint) -> set:
+    """Guards a route calls itself rather than declaring as a dependency.
+
+    Not every route CAN use Depends. The security-scan reports are readable
+    three ways -- session, email, or the device id an agent sends before
+    anyone has signed in -- so they authenticate with current_user() and then
+    authorise with visible_to(). Declaring require_api_key_or_session instead
+    would 401 the agent and break the link it prints.
+
+    Reading the source for the guard's name keeps those honest without
+    forcing a dependency that would be wrong. A route calling NO guard at all
+    still fails, which is the case this test exists for.
+    """
+    try:
+        src = inspect.getsource(endpoint)
+    except (OSError, TypeError):
+        return set()
+    return {g for g in GUARDS if f"{g.__name__}(" in src}
 
 
 def test_every_route_is_guarded_or_listed_public():
@@ -309,3 +333,23 @@ def test_unauthenticated_me_is_401_not_200(db):
     r = asyncio.run(run())
     assert r.status_code == 401, f"got {r.status_code}"
     assert r.json()["authenticated"] is False
+
+
+def test_the_route_audit_still_catches_an_unguarded_route():
+    """The audit above learned to read a route's body, so that routes which
+    cannot use Depends still count as guarded. This checks that widening did
+    not turn the audit into something that passes everything: a route calling
+    no guard at all must still be reported."""
+
+    async def wide_open(scan_id: str):
+        return {"ok": True, "secrets": "everything we ever found"}
+
+    assert _guards_called_in_body(wide_open) == set()
+
+    async def guarded_in_body(request):
+        user = await current_user(request)
+        if not user:
+            raise HTTPException(401, "sign in first")
+        return {"ok": True}
+
+    assert current_user in _guards_called_in_body(guarded_in_body)

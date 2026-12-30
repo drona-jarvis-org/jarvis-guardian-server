@@ -137,6 +137,11 @@
             x-text="result.scan.has_pii ? 'PII found' : 'Clean'"></div>
           <div class="text-xs text-[#6b7280] mt-1"
             x-text="result.scan.types.length + ' type' + (result.scan.types.length === 1 ? '' : 's')"></div>
+          <div x-show="result.scan.cached" class="chip mt-2"
+            style="background:#fef3c7;color:#92400e;"
+            :title="result.scan.cached ? result.scan.cached.message : ''">
+            done via dedup
+          </div>
         </div>
         <div class="card p-4">
           <div class="pane-label text-[#6b7280] mb-2">Anonymised</div>
@@ -182,7 +187,9 @@
         <div class="card p-4">
           <div class="flex items-center mb-2">
             <div class="pane-label text-[#6b7280]">1 &middot; Original</div>
-            <div class="ml-auto text-[11px] text-[#9ca3af]" x-text="result.timings_ms.scan_ms + ' ms scan'"></div>
+            <div class="ml-auto text-[11px]"
+              :class="result.scan.cached ? 'text-amber-600' : 'text-[#9ca3af]'"
+              x-text="result.timings_ms.scan_ms + ' ms scan' + (result.scan.cached ? ' · from dedup cache' : '')"></div>
           </div>
           <div class="pane" x-text="submitted"></div>
         </div>
@@ -211,7 +218,21 @@
       <!-- Detected types -->
       <div class="card p-5 mb-5">
         <div class="pane-label text-[#6b7280] mb-3">Entity types detected</div>
-        <div x-show="result.scan.types.length === 0" class="text-sm text-[#6b7280]">
+        <!-- A cached verdict names the types and withholds the values. Without
+             saying so, the panel below looks like a scan that found nothing
+             worth showing, and the scan timing looks like the models got
+             suspiciously quick. -->
+        <div x-show="result.scan.cached" class="text-sm mb-3 p-3 rounded"
+          style="background:#fffbeb;color:#92400e;">
+          This verdict came from the <strong>duplicate-scan cache</strong>, not
+          from the detection ensemble — this text matched one already scanned
+          (<span x-text="result.scan.cached && result.scan.cached.tier"></span>,
+          similarity <span x-text="result.scan.cached && Math.round(result.scan.cached.similarity * 100) + '%'"></span>).
+          The cache keeps entity <em>types</em> and never the values, so the
+          scan timing below is a cache lookup rather than a model run.
+          Re-run with caching off to time the ensemble itself.
+        </div>
+        <div x-show="result.scan.types.length === 0 && !result.scan.cached" class="text-sm text-[#6b7280]">
           None. If you expected some, check the guard server's taxonomy covers them —
           an entity absent from <span class="font-mono">config/entity_taxonomy.csv</span>
           cannot be detected at all.

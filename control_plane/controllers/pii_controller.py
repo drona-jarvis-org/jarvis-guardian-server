@@ -125,7 +125,14 @@ async def playground(user: dict, text: str, source: str) -> dict:
         "enabled": True,
         "backend_ok": bool(scan_result.get("backend_ok")) and bool(anon_result.get("backend_ok")),
         "timings_ms": stages,
-        "scan": {"has_pii": bool(scan_one.get("has_pii")), "types": scan_one.get("types") or []},
+        # `cached` is present when the scan verdict came from the duplicate
+        # cache rather than the ensemble. The page says so, because a cached
+        # verdict reports entity TYPES and withholds VALUES -- otherwise the
+        # scan panel looks like a run that found nothing worth showing, and
+        # the timing looks like the models got suspiciously fast.
+        "scan": {"has_pii": bool(scan_one.get("has_pii")),
+                 "types": scan_one.get("types") or [],
+                 "cached": scan_one.get("cached") or None},
         "anonymise": {
             "text": anonymised,
             "mapping": [{"original": o, "replacement": r, "type": types.get(o, "unknown")}

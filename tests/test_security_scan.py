@@ -1,6 +1,14 @@
 """Security scan: what it detects, what it hides, and who may read it."""
 import pytest
 
+# This module reaches across into the control plane, which talks to Postgres
+# through asyncpg. The engine's own requirements.txt does not carry that
+# driver -- the engine does not use a database -- so importing this module in
+# an engine-only environment fails at collection and takes the whole suite
+# with it. Skipped rather than failed: CI installs asyncpg explicitly so
+# these still run there (see .github/workflows/ci.yml).
+pytest.importorskip("asyncpg")
+
 from app.services import project_scan
 from control_plane.services import security_scan_service as scans
 from scanning import secret_bank

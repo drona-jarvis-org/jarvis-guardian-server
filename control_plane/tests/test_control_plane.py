@@ -361,7 +361,8 @@ def test_pii_scan_maps_guard_server_entities(monkeypatch):
         "entities": [{"entity_type": "person_name", "count": 1, "entity_value": ["Rahul Mehta"]},
                      {"entity_type": "email", "count": 1, "entity_value": ["r@x.com"]}]})
     out = pii_service.scan_chunks(["Rahul Mehta <r@x.com>"])
-    assert out["results"] == [{"has_pii": True, "types": ["email", "person_name"]}]
+    assert out["results"] == [{"has_pii": True, "types": ["email", "person_name"],
+                               "cached": None}]
     assert out["backend_ok"] is True
 
 
@@ -379,7 +380,7 @@ def test_pii_scan_reports_backend_down(monkeypatch):
     monkeypatch.setattr(guard_client, "entity_scan", lambda t: {"ok": False, "error": "down"})
     out = pii_service.scan_chunks(["Rahul Mehta"])
     assert out["backend_ok"] is False
-    assert out["results"] == [{"has_pii": False, "types": []}]
+    assert out["results"] == [{"has_pii": False, "types": [], "cached": None}]
 
 
 def test_control_plane_has_no_llm_layer():
@@ -1149,3 +1150,50 @@ def test_the_entity_write_proxy_speaks_the_engine_s_method():
     verbs = {v for s in methods for v in s}
     assert "PATCH" in verbs, f"expected PATCH, found {verbs}"
     assert "PUT" not in verbs, "PUT would 405 against the engine"
+
+
+# ── the playground says when a verdict came from the duplicate cache ───────
+
+def test_scan_chunks_reports_a_cache_hit(monkeypatch):
+    """A cached verdict names the TYPES and withholds the VALUES. A caller
+    that cannot see `cached` cannot tell that from a scan which genuinely
+    found nothing to show -- and the timing looks like the ensemble got fast."""
+    from control_plane.services import pii_service
+
+    hit = {"tier": "identical", "similarity": 1.0,
+           "message": "7 finding(s) across 4 entity type(s)",
+           "values_withheld": True}
+    monkeypatch.setattr(
+        pii_service.guard_client, "entity_scan",
+        lambda chunk: {"has_sensitive_data": True, "cached": hit,
+                       "entities": [{"entity_type": "in_pan", "count": 0,
+                                     "entity_value": [], "context": []}]})
+
+    out = pii_service.scan_chunks(["a document that was scanned before"])
+    assert out["results"][0]["cached"] == hit
+    assert out["results"][0]["has_pii"] is True
+
+
+def test_a_fresh_scan_reports_no_cache(monkeypatch):
+    from control_plane.services import pii_service
+
+    monkeypatch.setattr(
+        pii_service.guard_client, "entity_scan",
+        lambda chunk: {"has_sensitive_data": True,
+                       "entities": [{"entity_type": "in_pan", "count": 1,
+                                     "entity_value": ["ABCDE1234F"],
+                                     "context": []}]})
+    out = pii_service.scan_chunks(["fresh text"])
+    assert out["results"][0]["cached"] is None
+
+
+def test_an_unreachable_engine_reports_no_cache(monkeypatch):
+    """Not a cache hit, and not to be rendered as one."""
+    from control_plane.services import pii_service
+
+    monkeypatch.setattr(
+        pii_service.guard_client, "entity_scan",
+        lambda chunk: {"ok": False, "error": "connection refused"})
+    out = pii_service.scan_chunks(["anything"])
+    assert out["results"][0]["cached"] is None
+    assert out["backend_ok"] is False

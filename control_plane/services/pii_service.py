@@ -64,18 +64,29 @@ def _entities_from(resp: dict) -> list[dict]:
 
 def scan_chunks(chunks: list[str]) -> dict:
     """Per-chunk PII verdicts, order-preserving. Detection runs on
-    the detection engine (/api/v1/entities/scan) — no LLM call is made here."""
+    the detection engine (/api/v1/entities/scan) — no LLM call is made here.
+
+    A verdict may come from the duplicate-scan cache rather than the ensemble:
+    text of 1000 characters or more that has been scanned before is answered
+    from its previous result. That is reported per chunk as `cached`, and it
+    is not decoration. A cached verdict names the entity TYPES and withholds
+    the VALUES, because values are the one thing the cache does not keep — so
+    a caller that renders the result sees a list with no values in it, and
+    without this field has no way to tell that from a scan that genuinely
+    found nothing to show.
+    """
     results, backend_ok = [], True
     for chunk in chunks:
         r = guard_client.entity_scan(chunk)
         if _failed(r):
             llm_log.info("pii scan via guard server unavailable: %s", r.get("error"))
             backend_ok = False
-            results.append({"has_pii": False, "types": []})
+            results.append({"has_pii": False, "types": [], "cached": None})
             continue
         ents = _entities_from(r)
         results.append({"has_pii": bool(r.get("has_sensitive_data") or ents),
-                        "types": sorted({e["type"] for e in ents})})
+                        "types": sorted({e["type"] for e in ents}),
+                        "cached": r.get("cached") or None})
     return {"results": results, "backend_ok": backend_ok}
 
 
