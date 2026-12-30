@@ -1197,3 +1197,28 @@ def test_an_unreachable_engine_reports_no_cache(monkeypatch):
     out = pii_service.scan_chunks(["anything"])
     assert out["results"][0]["cached"] is None
     assert out["backend_ok"] is False
+
+
+def test_a_cached_verdict_still_reports_its_entity_types(monkeypatch):
+    """The cache keeps TYPES and never VALUES. Types were read from the
+    flattened value list, which yields one entry per value -- so a cached
+    response produced zero types while has_pii stayed true, and the verdict
+    read "sensitive data found" beside an empty list."""
+    from control_plane.services import pii_service
+
+    monkeypatch.setattr(
+        pii_service.guard_client, "entity_scan",
+        lambda chunk: {"has_sensitive_data": True,
+                       "cached": {"tier": "identical", "similarity": 1.0,
+                                  "message": "7 finding(s)", "values_withheld": True},
+                       "entities": [
+                           {"entity_type": "in_pan", "count": 0,
+                            "entity_value": [], "context": []},
+                           {"entity_type": "person_name", "count": 0,
+                            "entity_value": [], "context": []}]})
+
+    out = pii_service.scan_chunks(["a document scanned before"])["results"][0]
+    assert out["has_pii"] is True
+    assert out["types"] == ["in_pan", "person_name"], \
+        "a cached verdict must still name its types"
+    assert out["cached"] is not None

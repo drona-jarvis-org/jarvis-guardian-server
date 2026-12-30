@@ -62,6 +62,21 @@ def _entities_from(resp: dict) -> list[dict]:
     return out
 
 
+def _types_from(resp: dict) -> list[str]:
+    """The entity TYPES in a scan response, whatever it did or did not find.
+
+    Read from `entity_type` directly rather than from the flattened values.
+    _entities_from() yields one entry per VALUE, so a response that names
+    types and carries no values produces nothing at all -- which is exactly
+    the shape of a duplicate-cache hit, because the cache keeps types and
+    never values. A repeat scan of a document full of PII therefore reported
+    zero entity types, while has_pii stayed true: the verdict said "sensitive
+    data found" and the list beside it was empty.
+    """
+    return sorted({str(e.get("entity_type")) for e in (resp.get("entities") or [])
+                   if e.get("entity_type")})
+
+
 def scan_chunks(chunks: list[str]) -> dict:
     """Per-chunk PII verdicts, order-preserving. Detection runs on
     the detection engine (/api/v1/entities/scan) — no LLM call is made here.
@@ -85,7 +100,7 @@ def scan_chunks(chunks: list[str]) -> dict:
             continue
         ents = _entities_from(r)
         results.append({"has_pii": bool(r.get("has_sensitive_data") or ents),
-                        "types": sorted({e["type"] for e in ents}),
+                        "types": _types_from(r),
                         "cached": r.get("cached") or None})
     return {"results": results, "backend_ok": backend_ok}
 
