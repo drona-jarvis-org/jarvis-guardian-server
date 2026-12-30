@@ -1,9 +1,14 @@
 """Warm KEV after it starts: a few representative prefills so the CUDA graphs
 for the shapes Guardian actually asks in are captured before the first real
 adjudication, not during it."""
-import json, sys, time, urllib.error, urllib.request
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
 
-URL = "http://172.19.0.1:8009/v1/systemone"
+URL = os.environ.get("KEV_URL", "http://172.17.0.1:8009") + "/v1/systemone"
 SHORT = "Customer Ravi Menon, PAN ABCDE1234F, rang about invoice 2291."
 LONG = SHORT + (" He lives at 12 MG Road, Bengaluru 560001, holds card "
                 "4111 1111 1111 1111 and account HDFC0001234. ") * 12
@@ -23,12 +28,13 @@ def ask(state, n_q):
 # Wait for the server to answer at all, then warm the shapes.
 for _ in range(90):
     try:
-        urllib.request.urlopen("http://172.19.0.1:8009/v1/models", timeout=5).read()
+        urllib.request.urlopen(URL.rsplit("/", 1)[0] + "/models", timeout=5).read()
         break
     except Exception:
         time.sleep(5)
 else:
-    print("kev did not come up in 450s", file=sys.stderr); sys.exit(1)
+    print("kev did not come up in 450s", file=sys.stderr)
+    sys.exit(1)
 
 for state, n in ((SHORT, 1), (SHORT, 4), (LONG, 1), (LONG, 4), (LONG, 8)):
     try:
