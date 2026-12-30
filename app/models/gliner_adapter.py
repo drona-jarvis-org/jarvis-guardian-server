@@ -1,12 +1,44 @@
 """GLiNER zero-shot NER adapter — the label set is config-driven so new PII
-categories can be added without retraining anything."""
+categories can be added without retraining anything.
+
+Set JG_NER_SERVER_URL and the checkpoints are not loaded here at all: the
+adapter asks a GPU host (ner_server) that holds them instead. The image ships
+CPU-only torch deliberately, so in-process means fp32 on the CPU -- 1203 ms per
+1.1 kB chunk against 8.3 ms on an L40S for the same checkpoint and the same
+hits. Nothing else about the adapter changes: same labels, same threshold, same
+EntityHit out.
+"""
 from __future__ import annotations
+
+import json
+import os
+import urllib.error
+import urllib.request
 
 from app.core import device, prompts
 from app.core.config import EnsembleModelConfig
 from app.core.logging import pipeline_log
 from app.models.base import EntityHit
 from app.pipeline.entity_types import normalize_type
+
+#: Seconds to wait on the NER host. Generous: a cold host is still loading its
+#: checkpoints, and the alternative to waiting is reporting a file unscanned.
+NER_SERVER_TIMEOUT = float(os.environ.get("JG_NER_SERVER_TIMEOUT", "120"))
+
+
+def server_url() -> str:
+    """The GPU NER host, or "" for in-process inference (the default)."""
+    return (os.environ.get("JG_NER_SERVER_URL") or "").strip().rstrip("/")
+
+
+class NerServerUnavailable(RuntimeError):
+    """The NER host could not answer.
+
+    Raised, never swallowed. An ensemble that quietly contributes nothing
+    turns "we could not look" into "we looked and it was clean", which is the
+    one failure mode a detection engine must not have. registry.run_ensemble
+    lets this through on purpose so the caller reports the file as unscanned.
+    """
 
 
 def _taxonomy_labels(kind: str) -> list[str]:
@@ -125,16 +157,23 @@ class GlinerAdapter:
         self._cfg = cfg
         self._model = None
         self._labels: list[str] = []
+        self._server = ""
 
     def load(self) -> None:
-        from gliner import GLiNER
-        dev = device.resolve()
-        pipeline_log.info("loading GLiNER adapter %s (%s) on %s",
-                          self.name, self._cfg.hf_repo, dev)
         self._labels = resolve_labels(getattr(self._cfg, "labels", "pii"))
         pipeline_log.info("GLiNER adapter %s asks for %d label(s) (labels=%s)",
                           self.name, len(self._labels),
                           getattr(self._cfg, "labels", "pii"))
+        self._server = server_url()
+        if self._server:
+            # No weights here, and no torch: the host owns the checkpoint.
+            pipeline_log.info("GLiNER adapter %s served remotely by %s (%s)",
+                              self.name, self._server, self._cfg.hf_repo)
+            return
+        from gliner import GLiNER
+        dev = device.resolve()
+        pipeline_log.info("loading GLiNER adapter %s (%s) on %s",
+                          self.name, self._cfg.hf_repo, dev)
         self._model = GLiNER.from_pretrained(self._cfg.hf_repo)
         if dev != "cpu":
             # GLiNER loads on the CPU and stays there unless moved; without
@@ -145,8 +184,38 @@ class GlinerAdapter:
                 pipeline_log.warning("GLiNER adapter %s could not move to %s (%s) "
                                      "— staying on cpu", self.name, dev, exc)
 
+    def _predict_remote(self, text: str) -> list[dict]:
+        body = json.dumps({"model": self._cfg.hf_repo, "text": text,
+                           "labels": self._labels or prompts.GLINER_PII_LABELS,
+                           "threshold": self._cfg.threshold}).encode()
+        req = urllib.request.Request(                      # noqa: S310 - our own host
+            f"{self._server}/v1/ner", data=body,
+            headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=NER_SERVER_TIMEOUT) as r:  # noqa: S310
+                return json.loads(r.read()).get("entities") or []
+        except urllib.error.HTTPError as exc:
+            detail = exc.read()[:300].decode("utf-8", "replace")
+            raise NerServerUnavailable(
+                f"NER host {self._server} answered {exc.code} for "
+                f"{self.name}: {detail}") from exc
+        except Exception as exc:
+            raise NerServerUnavailable(
+                f"NER host {self._server} unreachable for {self.name}: "
+                f"{type(exc).__name__}: {exc}") from exc
+
     def predict(self, text: str) -> list[EntityHit]:
-        if self._model is None or not text.strip():
+        if not text.strip():
+            return []
+        if self._server:
+            raw = self._predict_remote(text)
+            return [
+                EntityHit(value=e["text"], type=normalize_type(e["label"]),
+                          score=float(e.get("score", 0.0)), model=self.id,
+                          start=e.get("start", -1), end=e.get("end", -1))
+                for e in raw
+            ]
+        if self._model is None:
             return []
         try:
             raw = self._model.predict_entities(

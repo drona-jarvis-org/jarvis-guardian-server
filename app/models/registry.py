@@ -111,8 +111,15 @@ def _predict_traced(adapter, text: str) -> list[EntityHit]:
 
 
 def run_ensemble(text: str) -> list[EntityHit]:
-    """Run every loaded adapter on `text` in parallel; failures are swallowed
-    per-adapter (an adapter's own predict() never raises)."""
+    """Run every loaded adapter on `text` in parallel.
+
+    In-process adapters swallow their own predict() failures and return no
+    hits. A remote one must not: when the GPU NER host is down, an empty
+    ensemble result is indistinguishable from "this text is clean", and the
+    caller would record a file as scanned when nothing examined it. So
+    GlinerAdapter raises NerServerUnavailable and this function lets it
+    through, to be reported rather than averaged away.
+    """
     if not _adapters:
         return []
     with ThreadPoolExecutor(max_workers=len(_adapters)) as pool:
