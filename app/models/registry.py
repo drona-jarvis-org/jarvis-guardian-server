@@ -124,4 +124,35 @@ def run_ensemble(text: str) -> list[EntityHit]:
         return []
     with ThreadPoolExecutor(max_workers=len(_adapters)) as pool:
         results = pool.map(lambda a: _predict_traced(a, text), _adapters)
-    return [hit for hits in results for hit in hits]
+    return [hit for hits in results for hit in hits if _is_a_value(hit)]
+
+
+#: Spans this short are only ever noise, whatever label is attached.
+_MIN_SPAN_CHARS = 2
+
+
+def _is_a_value(hit) -> bool:
+    """Could this span be a value of anything at all?
+
+    A zero-shot model returns a span for every label it is given, and on a
+    label it has no evidence for it will still point somewhere. Asked for
+    `reference_id` on a line with no reference in it, the ensemble returned
+    "+", "(", ")" and "." -- each a confident span, none a value.
+
+    Unfiltered they do real damage downstream, because anonymisation
+    replaces every occurrence of a detected value: mapping "." to an address
+    rewrites every full stop in the document, and the de-anonymised text then
+    no longer matches the original. One run came back with "+", "(", ")",
+    "." and the fragments "sarah", "carter", "example" and "com" each mapped
+    to a different street address, and the round trip failed.
+
+    The rule is deliberately weak -- one alphanumeric character and a length
+    of two -- so that it removes only what cannot be a value under ANY label,
+    and leaves every judgement about which label fits to the pipeline.
+    Entities with a regex are unaffected in practice: their own pattern is
+    stricter than this already.
+    """
+    value = (getattr(hit, "value", "") or "").strip()
+    if len(value) < _MIN_SPAN_CHARS:
+        return False
+    return any(c.isalnum() for c in value)

@@ -361,7 +361,14 @@ def digit_mask(original: str, rng) -> str | None:
 
 
 #: Dialling prefixes to hold fixed when masking a phone number's digits.
-_CC_PREFIX = re.compile(r"^\s*(?:\+|00)\s*(\d{1,3})")
+#
+# Searched rather than anchored. A detector does not always hand over a bare
+# number: the span for "+91 98200 11009" came through as "phone +91 98200
+# 11009", with the label word attached. Anchored at position 0 the prefix
+# then did not match, every digit was masked including the country code, and
+# an Indian number came back as "+21" -- the exact failure this is here to
+# prevent, reintroduced by one leading word.
+_CC_PREFIX = re.compile(r"(?:\+|00)\s*(\d{1,3})")
 
 
 def digit_mask_phone(original: str, rng) -> str | None:
@@ -373,7 +380,7 @@ def digit_mask_phone(original: str, rng) -> str | None:
     """
     if not original:
         return None
-    m = _CC_PREFIX.match(original)
+    m = _CC_PREFIX.search(original)
     head = m.end() if m else 0
     tail = digit_mask(original[head:], rng)
     if tail is None:
@@ -399,12 +406,34 @@ def apply_separator_layout(original: str, made: str) -> str:
     Returns `made` unchanged when the counts differ, rather than truncating a
     checksum into nonsense.
     """
+    if not _is_identifier_shaped(original):
+        return made
     core = [c for c in (made or "") if c.isalnum()]
     want = sum(1 for c in (original or "") if c.isalnum())
     if not core or want != len(core):
         return made
     it = iter(core)
     return "".join(next(it) if c.isalnum() else c for c in original)
+
+
+def _is_identifier_shaped(value: str) -> bool:
+    """Is this a fixed-format identifier, rather than free text?
+
+    The separators of "4321 8765 2109" are its format and are worth keeping.
+    The spaces and comma of "12 MG Road, Bengaluru 560001" are not a format
+    at all -- they fall wherever that particular address happens to put them.
+    Transferring them onto a different address produced
+    "24 3N ehru, RoadDelhi 851827": the words cut in the wrong places,
+    because the two addresses only ever agreed on their character count.
+
+    So: either the value has no whitespace, or every alphanumeric in it is a
+    digit. Both describe an identifier; neither describes prose.
+    """
+    if not value:
+        return False
+    if not any(c.isspace() for c in value):
+        return True
+    return all(c.isdigit() for c in value if c.isalnum())
 
 
 def transfer_case(original: str, made: str) -> str:

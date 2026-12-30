@@ -238,3 +238,80 @@ def test_only_separators_are_taken_from_the_original():
 
 def test_a_mismatched_length_leaves_the_checksum_alone():
     assert A.apply_separator_layout("4321 8765 2109", "12345") == "12345"
+
+
+# ── both of these were found on the live system, not in a unit test ────────
+
+def test_an_address_is_not_cut_up_by_the_layout_transfer():
+    """Transferring one address's spaces onto another produced
+    "24 3N ehru, RoadDelhi 851827" -- the words sliced in the wrong places,
+    because the two only ever agreed on their character count. The spaces in
+    an address are not a format; the spaces in "4321 8765 2109" are."""
+    made = A.apply_separator_layout("12 MG Road, Bengaluru 560001",
+                                    "385 Temple Road, Mumbai 493520")
+    assert made == "385 Temple Road, Mumbai 493520", "free text must pass through"
+
+
+def test_identifier_shapes_are_still_transferred():
+    assert A.apply_separator_layout("4321 8765 2109", "460107608983") == \
+        "4601 0760 8983"
+    assert A.apply_separator_layout("123-45-6789", "987654321") == "987-65-4321"
+    assert A.apply_separator_layout("ABCDE1234F", "XYZQR9080N") == "XYZQR9080N"
+
+
+@pytest.mark.parametrize("value", [
+    "12 MG Road, Bengaluru 560001", "Ravi Menon", "King Fahd Road, Riyadh 11564",
+])
+def test_free_text_is_not_identifier_shaped(value):
+    assert A._is_identifier_shaped(value) is False
+
+
+@pytest.mark.parametrize("value", [
+    "4321 8765 2109", "ABCDE1234F", "123-45-6789", "+91 98200 11009",
+])
+def test_identifiers_are(value):
+    assert A._is_identifier_shaped(value) is True
+
+
+def test_a_dialling_code_survives_a_label_word_in_the_span():
+    """The detector handed over "phone +91 98200 11009", label word included.
+    Anchored at position 0 the prefix did not match, every digit was masked,
+    and the Indian number came back "+21"."""
+    rng = random.Random(5)
+    for original in ("phone +91 98200 11009", "+91 98200 11009",
+                     "Tel: +1 (415) 555-0132"):
+        made = A.digit_mask_phone(original, rng)
+        assert made is not None
+        head = original.split()[0] if original[0].isalpha() else ""
+        cc = original[original.index("+"):original.index("+") + 3]
+        assert cc in made, f"{original} -> {made}: country code changed"
+        if head:
+            assert made.startswith(head), f"{original} -> {made}: label word lost"
+
+
+# ── spans that cannot be a value of anything ───────────────────────────────
+
+def test_punctuation_is_never_an_entity_value():
+    """A zero-shot model points somewhere for every label it is given. Asked
+    for reference_id on a line holding no reference, the ensemble returned
+    "+", "(", ")" and ".". Anonymisation then mapped "." to a street address,
+    which rewrites every full stop in the document -- and the de-anonymised
+    text no longer matched the original."""
+    from app.models.registry import _is_a_value
+
+    class Hit:
+        def __init__(self, value): self.value = value
+
+    for junk in ("+", "(", ")", ".", "", "  ", "-", ",", "@", "/"):
+        assert _is_a_value(Hit(junk)) is False, f"{junk!r} was treated as a value"
+
+
+def test_real_values_still_pass():
+    from app.models.registry import _is_a_value
+
+    class Hit:
+        def __init__(self, value): self.value = value
+
+    for good in ("Ravi Menon", "ABCDE1234F", "+91 98200 11009", "4111 1111 1111 1111",
+                 "sarah.carter@example.com", "12 MG Road, Bengaluru 560001", "AB"):
+        assert _is_a_value(Hit(good)) is True, f"{good!r} was dropped"
