@@ -55,6 +55,11 @@ safe direction, and precision control sees it either way.
 
 ## Running it
 
+> The full configuration for both model hosts — every flag, how to start
+> each one standalone, and how to point the engine at them — is
+> **[MODEL_HOSTS.md](MODEL_HOSTS.md)**. What follows is the short version.
+
+
 It is standard library only — no fastapi, no uvicorn, nothing to resolve. Run
 it inside whatever environment on the host already has CUDA torch and `gliner`:
 

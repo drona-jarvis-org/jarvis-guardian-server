@@ -8,6 +8,22 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Anonymisation now matches a surrogate to what it replaces: region, gender,
+  date tense and written form. An entity type names its own country, and the
+  document votes from its entity mix, so a name no vocabulary recognises
+  still gets a replacement from the right place. See
+  docs/ANONYMISATION.md#matching-the-replacement-to-what-it-replaces.
+- **docs/MODEL_HOSTS.md** — the configuration for both model hosts, so either
+  can be run on its own: every `ner_server` and `kev.serve` flag, what
+  `NAME=PATH` means and why it is two things, which `KEV_*` overrides exist
+  and why none of them is set, warm-up and readiness, binding to the docker
+  bridge rather than `0.0.0.0`, and the four engine variables that point at
+  them.
+- The PII playground now says when a scan verdict came from the duplicate
+  cache rather than the ensemble — a cached verdict reports entity types and
+  withholds values, so without this the panel read as a scan that found
+  nothing and the timing read as a very fast model.
+
 - **The NER ensemble can run on a GPU without a 9 GB image.** `ner_server`
   holds the checkpoints in a process that owns the card and answers the engine
   over HTTP; `JG_NER_SERVER_URL` points the adapters at it, and without that
@@ -71,6 +87,17 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- All twenty purpose-built surrogate generators were unreachable. They were
+  keyed `pan`, `aadhaar_number`, `payment_card` while the shipped taxonomy
+  calls the same entities `in_pan`, `in_aadhaar` and `payment_card_number` —
+  zero of the twenty matched, so every structured identifier fell through to
+  the detection regex and was generated from whatever that pattern tolerates.
+  A card surrogate could come out as `4925xXXxXXXXx2280`, because the card
+  rule also matches partially masked cards, and Aadhaar values carried no
+  valid Verhoeff digit. The checksum code was all present and none of it ran.
+- Two test modules import the control plane and so need its Postgres driver,
+  which the engine's requirements do not carry. In the engine CI jobs they
+  failed at collection, which aborts the run before any test executes.
 - **A signed-in agent could never start a scan.** `username` was popped from
   `**meta` inside an `or`, so the pop was short-circuited exactly when the
   caller *was* identified and `create_scan` received the argument twice.

@@ -107,6 +107,63 @@ Instead:
    the pattern (preferring its `(?P<value>…)` group where it has one) and a
    conforming value built from them.
 
+### Matching the replacement to what it replaces
+
+A surrogate that is the right *type* can still be the wrong *thing*. Drawing
+uniformly from one pool per family produced this:
+
+| Original | Replacement | What is wrong with it |
+|---|---|---|
+| `Ravi Menon` | `Laura Shetty` | Indian male becomes Western female |
+| `+91 98200 11009` | `+1 787-555-1435` | India becomes the United States |
+| `expiring 09/27` | `14/05/1956` | a card expiry becomes a 1950s birthday |
+
+Each is a valid value of the right entity type, and each makes the document
+read as nonsense — which defeats the point of a realistic surrogate. A
+corpus anonymised this way also loses the distributions anyone would analyse
+it for.
+
+Four of the attributes that must survive need no model at all.
+
+**Region** comes from three places, most certain first. An entity type names
+its own country: `in_pan` and `in_aadhaar` are Indian by definition. Then
+the **document** votes — a file holding an Aadhaar, an IFSC and a `+91`
+number is an Indian document, so a name in it is replaced by an Indian name
+*even when the name is one no vocabulary recognises*. That is the case a
+lookup table cannot reach and the common one in practice. Only then does the
+value speak for itself: dialling code, postcode shape, and last the name.
+
+Entity types vote at double weight, because they are definitional rather
+than inferred. A tie yields **no region at all** rather than a winner —
+matching the wrong region everywhere is worse than matching none.
+
+**Dates** are parsed into field order, separator, year width and tense, then
+regenerated against the same template. `09/27` stays a two-field future
+expiry; `14/03/1971` stays a three-field past date in the same decade.
+
+**Numbers** keep the original's own digit layout rather than being rebuilt
+from a per-region template, with the dialling prefix held fixed so a `+91`
+number does not come back `+52`.
+
+**Written form** — separator grouping and capitalisation — is transferred
+from the original at the single point every path converges, so a `NNNN NNNN
+NNNN` Aadhaar does not come back as one unbroken run of digits and an
+uppercase PAN does not come back lowercase.
+
+Only **non-alphanumeric** characters are ever taken from the original. Every
+letter and digit of a surrogate comes from the generated value. Taking every
+non-digit instead leaks the original through its own replacement: it
+returned the PAN `ABCDE1234F` as `ABCDE8761F`, six of ten characters
+disclosed by the step meant to hide them.
+
+**Gender and the finer regional read** still come from vocabularies in
+`app/pipeline/attributes.py`. That is the half a lookup table cannot carry
+honestly — a name outside the list falls through to a uniform draw — and it
+is the place a small character-n-gram classifier belongs. A generative model
+is the wrong tool here regardless: it runs per value on the hot path, and it
+cannot guarantee a valid Luhn, Verhoeff or mod-97 check digit, which the
+purpose-built generators compute by construction.
+
 ### What "verified" means in the report
 
 `app.cli banks` reports how each bank was checked, and the distinction is
