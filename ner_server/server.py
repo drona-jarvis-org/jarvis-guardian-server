@@ -13,6 +13,18 @@ from .batching import BatchRunner
 MAX_RUNNERS = 32          # distinct (model, labels, threshold) combinations held
 MAX_BODY = 4_000_000      # a chunk is ~4 kB; this is three orders of room
 
+# Shapes to warm each checkpoint at, as (label count, text length). A freshly
+# loaded GLiNER pays cuDNN algorithm selection and allocator growth on its
+# first real forward pass: measured on an L40S, the first request to a cold
+# model took 492.5 ms and the second 118.7 ms against a steady 35 ms. Running
+# that here means the port opens only once every model is genuinely ready, so
+# the first scan after a restart is not the slow one.
+#
+# The counts bracket what the taxonomy actually asks in (31 pattern labels,
+# 58 contextual); the lengths bracket a chunk. Label content is irrelevant --
+# cost follows the token count, not the words.
+WARMUP_SHAPES = ((32, 256), (64, 256), (64, 2048))
+
 
 class Models:
     """The loaded checkpoints, plus one BatchRunner per distinct call shape.
@@ -24,13 +36,17 @@ class Models:
     """
 
     def __init__(self, specs: dict[str, str], device: str = "cuda",
-                 dtype: str = "fp16") -> None:
+                 dtype: str = "fp16", warmup: bool = True) -> None:
         self.device, self.dtype = device, dtype
         self.loaded: dict[str, object] = {}
         self.aliases: dict[str, str] = {}      # checkpoint path -> name
         self._runners: dict[tuple, BatchRunner] = {}
         self._lock = threading.Lock()
+        self.ready = False
         self._load(specs)
+        if warmup:
+            self._warm()
+        self.ready = True
 
     def _load(self, specs: dict[str, str]) -> None:
         import torch
@@ -77,6 +93,21 @@ class Models:
             self._runners[key] = run
             return run
 
+    def _warm(self) -> None:
+        """One pass per shape per checkpoint, before the port opens."""
+        import torch
+        text = ("Customer Ravi Menon, PAN ABCDE1234F, rang on +91 98200 11009 "
+                "about invoice 2291 at 12 MG Road, Bengaluru 560001. ")
+        for name, model in self.loaded.items():
+            t = time.time()
+            with torch.no_grad(), warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                for n_labels, chars in WARMUP_SHAPES:
+                    labels = [f"entity type {i}" for i in range(n_labels)]
+                    body = (text * (chars // len(text) + 1))[:chars]
+                    model.predict_entities(body, labels, threshold=0.5)
+            print(f"warmed {name} in {time.time() - t:.1f}s", flush=True)
+
     def resolve(self, want: str) -> str | None:
         """A name as given to --model, or the checkpoint path it was loaded from."""
         want = (want or "").rstrip("/")
@@ -108,7 +139,9 @@ def make_handler(models: Models):
 
         def do_GET(self):                          # noqa: N802 - stdlib name
             if self.path in ("/health", "/"):
-                return self._send(200, {"ok": True, "device": models.device,
+                return self._send(200 if models.ready else 503,
+                                       {"ok": models.ready, "ready": models.ready,
+                                        "device": models.device,
                                         "dtype": models.dtype,
                                         "models": sorted(models.loaded),
                                         "runners": models.stats()})
@@ -153,8 +186,8 @@ def make_handler(models: Models):
 
 
 def serve(specs: dict[str, str], host: str, port: int,
-          device: str = "cuda", dtype: str = "fp16") -> None:
-    models = Models(specs, device=device, dtype=dtype)
+          device: str = "cuda", dtype: str = "fp16", warmup: bool = True) -> None:
+    models = Models(specs, device=device, dtype=dtype, warmup=warmup)
     httpd = ThreadingHTTPServer((host, port), make_handler(models))
     httpd.daemon_threads = True
     print(f"serving {sorted(models.loaded)} on http://{host}:{port} "

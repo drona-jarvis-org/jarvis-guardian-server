@@ -91,6 +91,7 @@ def test_a_short_result_list_is_an_error_not_a_mismatch():
 class _FakeModels(Models):
     def __init__(self, entities=None, fail=None):
         self.device, self.dtype = "cpu", "fp16"
+        self.ready = True
         self.loaded = {"contextual": object()}
         self.aliases = {"/mnt/nvme/ctx/model": "contextual"}
         self._runners, self._lock = {}, threading.Lock()
@@ -255,3 +256,49 @@ def test_without_the_env_var_nothing_changes(monkeypatch):
     a = gliner_adapter.GlinerAdapter(_Cfg())
     assert a._server == ""
     assert a.predict("anything") == []        # no model loaded, no host: no hits
+
+
+# ── readiness ──────────────────────────────────────────────────────────────
+
+def test_health_is_503_until_the_checkpoints_are_warm():
+    """"Loaded" is not "ready to serve": a cold GLiNER's first forward pass
+    measured 492.5 ms against a steady 35 ms. The port must not advertise
+    itself as healthy while that is still owed."""
+    m = _FakeModels()
+    m.ready = False
+    httpd, url = _serve(m)
+    try:
+        with pytest.raises(urllib.error.HTTPError) as got:
+            urllib.request.urlopen(f"{url}/health", timeout=10)
+        assert got.value.code == 503
+        assert json.loads(got.value.read())["ready"] is False
+
+        m.ready = True
+        with urllib.request.urlopen(f"{url}/health", timeout=10) as r:
+            assert json.loads(r.read())["ready"] is True
+    finally:
+        httpd.shutdown()
+
+
+def test_warmup_touches_every_checkpoint_before_serving():
+    """Every model, every shape -- not just the first one loaded."""
+    from ner_server.server import WARMUP_SHAPES, Models
+
+    calls: list[tuple[str, int, int]] = []
+
+    class _Rec:
+        def __init__(self, name):
+            self.name = name
+
+        def predict_entities(self, text, labels, threshold=0.5):
+            calls.append((self.name, len(labels), len(text)))
+            return []
+
+    m = Models.__new__(Models)
+    m.device, m.dtype = "cpu", "fp16"
+    m.loaded = {"a": _Rec("a"), "b": _Rec("b")}
+    m._warm()
+
+    assert {c[0] for c in calls} == {"a", "b"}, "a checkpoint was left cold"
+    assert len(calls) == 2 * len(WARMUP_SHAPES)
+    assert {c[1] for c in calls} == {n for n, _ in WARMUP_SHAPES}

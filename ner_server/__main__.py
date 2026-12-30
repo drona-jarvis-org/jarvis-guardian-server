@@ -21,6 +21,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--port", type=int, default=8020)
     p.add_argument("--device", default="cuda")
     p.add_argument("--dtype", default="fp16", choices=("fp16", "bf16", "fp32"))
+    p.add_argument("--no-warmup", action="store_true",
+                   help="open the port without warming the checkpoints first; "
+                        "the first request to each then costs ~14x its "
+                        "steady-state time")
     args = p.parse_args(argv)
 
     specs: dict[str, str] = {}
@@ -32,7 +36,8 @@ def main(argv: list[str] | None = None) -> int:
     if not specs:
         p.error("pass --model NAME=PATH at least once")
 
-    serve(specs, args.host, args.port, device=args.device, dtype=args.dtype)
+    serve(specs, args.host, args.port, device=args.device, dtype=args.dtype,
+          warmup=not args.no_warmup)
     return 0
 
 

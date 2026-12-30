@@ -151,3 +151,29 @@ turn one of those *off*. Confirm what it chose at `GET /v1/models`:
 
 `captured` climbing with `failed` at zero means the graphs are live. There is
 no int4, int8 or fp8 path in the library to ask for.
+
+## Loaded is not ready
+
+A freshly loaded GLiNER still owes cuDNN algorithm selection and allocator
+growth on its first real forward pass. Measured on an L40S, the same request
+to the same checkpoint:
+
+| | first | second | steady |
+|---|---|---|---|
+| contextual GLiNER-PII | 492.5 ms | 118.7 ms | 35 ms |
+
+So the host warms every checkpoint at three shapes before it opens the port,
+and `GET /health` answers **503** with `"ready": false` until it has. A scan
+that arrives the moment the service comes up waits for a ready model instead
+of being the one that pays for it. `--no-warmup` skips it.
+
+KEV has the same property for a different reason: it captures its CUDA graphs
+lazily, per request shape. `deploy/kev_warm.py` walks the shapes Guardian asks
+in straight after start, wired as `ExecStartPost` in the unit.
+
+One model is deliberately **not** preloaded: the NLI precision backend
+(`JG_PRECISION_NLI_REPO`). It is the fallback for when KEV stops answering, it
+is a 1.7 GB DeBERTa that would sit in the engine's resident memory for a path
+that normally never runs, and loading it eagerly would undo most of the
+13.3 GB -> 1.19 GB the engine just gave back. It loads on first adjudication,
+and `available()` reports which state it is in.

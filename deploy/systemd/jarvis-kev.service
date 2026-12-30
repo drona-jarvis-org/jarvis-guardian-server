@@ -27,6 +27,12 @@ ExecStart=/opt/kev/.venv/bin/python -m kev.serve \
     --run /srv/models/kev/kev_seclore_v9 \
     --host 172.17.0.1 --port 8009
 Environment=HF_HUB_OFFLINE=1
+# kev.serve captures its CUDA graphs lazily, per request shape, so the
+# first adjudication of each shape pays the capture. deploy/kev_warm.py
+# walks the shapes Guardian asks in right after start, so that cost is
+# paid here rather than in someone's scan. The leading '-' makes a
+# failed warmup a log line, not a failed unit.
+ExecStartPost=-/usr/bin/python3 /opt/jarvis/kev_warm.py
 Restart=always
 RestartSec=10
 TimeoutStartSec=900
