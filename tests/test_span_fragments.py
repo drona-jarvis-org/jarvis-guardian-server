@@ -226,3 +226,54 @@ def test_containment_is_judged_on_offsets_not_substrings():
     assert [h.value for h in kept] == ["com"]
     assert kept[0].start == elsewhere.start
     assert len(dropped) == 1
+
+
+# ── url spans cut out of an email's local part ─────────────────────────────
+
+def _at(text: str, value: str, etype: str, model: str = "presidio") -> EntityHit:
+    i = text.index(value)
+    return EntityHit(value=value, type=etype, score=0.8, model=model,
+                     start=i, end=i + len(value))
+
+
+def test_the_local_part_of_an_email_is_not_a_website():
+    """`ravi.men` is inside `ravi.menon@example.com` and .men is a real TLD."""
+    text = "email ravi.menon@example.com for details"
+    hits = [_at(text, "ravi.menon@example.com", "email_address"),
+            _at(text, "ravi.men", "url")]
+    kept, dropped = span_sanity.drop_local_part_urls(hits)
+    assert [h.type for h in kept] == ["email_address"]
+    assert len(dropped) == 1 and "ravi.men" in dropped[0]
+
+
+def test_the_domain_after_the_at_sign_survives():
+    """_PART_OF calls email -> domain a containment the pipeline relies on."""
+    text = "email ravi.menon@example.com for details"
+    hits = [_at(text, "ravi.menon@example.com", "email_address"),
+            _at(text, "example.com", "url")]
+    kept, dropped = span_sanity.drop_local_part_urls(hits)
+    assert {h.type for h in kept} == {"email_address", "url"}
+    assert dropped == []
+
+
+def test_a_real_url_elsewhere_in_the_text_is_untouched():
+    text = "see ravi.menon@example.com and https://docs.example.org/guide"
+    hits = [_at(text, "ravi.menon@example.com", "email_address"),
+            _at(text, "https://docs.example.org/guide", "url")]
+    kept, _ = span_sanity.drop_local_part_urls(hits)
+    assert len(kept) == 2
+
+
+def test_a_url_with_no_email_in_the_chunk_is_untouched():
+    text = "visit ravi.men today"
+    hits = [_at(text, "ravi.men", "url")]
+    kept, dropped = span_sanity.drop_local_part_urls(hits)
+    assert len(kept) == 1 and dropped == []
+
+
+def test_a_url_without_offsets_is_left_alone():
+    text = "email ravi.menon@example.com"
+    blind = EntityHit(value="ravi.men", type="url", score=0.8, model="m")
+    kept, dropped = span_sanity.drop_local_part_urls(
+        [_at(text, "ravi.menon@example.com", "email_address"), blind])
+    assert blind in kept and dropped == []

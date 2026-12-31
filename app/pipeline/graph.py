@@ -66,6 +66,7 @@ from app.pipeline import (
     ner_layer,
     precision,
     regex_layer,
+    span_sanity,
     voting,
 )
 from app.pipeline.chunking import chunk_text
@@ -101,6 +102,14 @@ def _detect_chunk(chunk: str) -> list[dict]:
         (presidio_regex, presidio_ner), t_presidio = f_presidio.result() if f_presidio else (([], []), 0)
         ensemble_hits, t_ensemble = f_ensemble.result() if f_ensemble else ([], 0)
         llm_ents, t_llm = f_llm.result() if f_llm else ([], 0)
+
+    # A url the recognizer cut out of an email address's local part is not
+    # a site anybody wrote (span_sanity.drop_local_part_urls). Dropped once,
+    # here, so the same list is clean for BOTH the regex layer's own output
+    # and the container set ner_layer.merge reasons against below.
+    presidio_regex, local_part_urls = span_sanity.drop_local_part_urls(presidio_regex)
+    for dropped in local_part_urls:
+        trace.line("regex: dropped %s", dropped)
 
     if settings.regex_layer_enabled:
         regex_ents = regex_layer.fold(presidio_regex)

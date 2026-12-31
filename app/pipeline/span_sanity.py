@@ -222,3 +222,51 @@ def drop_contained_spans(hits: list, containers=()) -> tuple[list, list[str]]:
             dropped.append(f"{hit.model}:{hit.type}={hit.value!r} "
                            f"inside {outer.type}={outer.value!r}")
     return kept, dropped
+
+
+_EMAIL_TYPES = frozenset({"email_address", "email"})
+_URL_TYPES = frozenset({"url", "url_personal", "website"})
+
+
+def drop_local_part_urls(hits: list) -> tuple[list, list[str]]:
+    """Drop url spans that are an email address's LOCAL PART re-read as a host.
+
+    `ravi.menon@example.com` carries a dot in front of the `@`, and `.men`,
+    `.com`, `.in` and most other things after that dot are real top-level
+    domains, so a URL recognizer matching on "word dot tld" finds
+    `ravi.men` sitting inside the address and reports a website nobody
+    wrote. The document contained no URL at all.
+
+    This is NOT the containment _PART_OF already allows. An email address
+    genuinely contains its domain -- `example.com` after the `@` is a real
+    host, and other parts of the pipeline rely on seeing it -- so the split
+    is positional, not type-based: inside an email address, a url starting
+    BEFORE the `@` is an artefact of where the recognizer stopped, and one
+    starting after it is the domain. Only the first is dropped.
+
+    Runs over the regex layer's own output, before app/pipeline/graph.py
+    hands the same list to both regex_layer.fold and ner_layer.merge, so a
+    span dropped here is gone from the reported entities AND from the
+    container set the fragment guard reasons against. Hits without offsets
+    are kept untouched, for the reason has_offsets() gives.
+    """
+    emails = [h for h in hits
+              if h.type in _EMAIL_TYPES and has_offsets(h) and "@" in h.value]
+    if not emails:
+        return list(hits), []
+
+    kept, dropped = [], []
+    for hit in hits:
+        if hit.type not in _URL_TYPES or not has_offsets(hit):
+            kept.append(hit)
+            continue
+        inside_local_part = any(
+            _strictly_contains(mail, hit)
+            and hit.start < mail.start + mail.value.index("@")
+            for mail in emails)
+        if inside_local_part:
+            dropped.append(f"{hit.model}:{hit.type}='{hit.value}'"
+                           " is an email local part, not a host")
+        else:
+            kept.append(hit)
+    return kept, dropped
