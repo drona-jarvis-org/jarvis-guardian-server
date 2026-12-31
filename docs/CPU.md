@@ -25,6 +25,9 @@ are the same program with a different switch.
 
 ## Measured on a laptop
 
+![Guardian with no GPU](screenshots/31-cpu-no-gpu-speed.png)
+
+
 Apple M3, 8 cores, 16 GB, no GPU, `JG_MODE=local`. One dense 390-character
 record — name, PAN, Aadhaar, email, Indian phone, card, expiry, address,
 date of birth, account, IFSC, UPI, a second person and a member id — then
